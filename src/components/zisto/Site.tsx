@@ -1,5 +1,5 @@
 import MenuManagement from "./MenuManagement";
-import { Pencil as TablePencil, Copy as TableCopy, Check as TableCheck, Eye as TableEye, EyeOff as TableEyeOff, Trash2 as TableTrash, X as TableClose } from "lucide-react";
+import { Pencil as TablePencil, Copy as TableCopy, Check as TableCheck, Eye as TableEye, EyeOff as TableEyeOff, Trash2 as TableTrash, X as TableClose, QrCode as TableQr } from "lucide-react";
 import { GlobalLoader } from "../ui/GlobalLoader";
 import { CountUp, MetricValue } from "../ui/CountUp";
 import { startLiveRefresh } from "../../lib/live-refresh.js";
@@ -2622,6 +2622,55 @@ type NfcCard = {
     last_used_at: string | null;
   };
 };
+
+function TableQrCode({ card }: { card: NfcCard }) {
+  const [images, setImages] = useState<{ png: string; svg: string } | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function generateQr() {
+    setGenerating(true);
+    setFailed(false);
+    try {
+      const qr = await import("qrcode");
+      const url = `https://zisto.app/q/${encodeURIComponent(card.public_token)}`;
+      const options = { errorCorrectionLevel: "M" as const, margin: 4, width: 512 };
+      const [png, svg] = await Promise.all([
+        qr.toDataURL(url, options),
+        qr.toString(url, { ...options, type: "svg" }),
+      ]);
+      setImages({ png, svg: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` });
+    } catch {
+      setFailed(true);
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => void generateQr()}
+        disabled={generating || !card.public_token || !card.tracking_url}
+        className="flex w-full items-center gap-3 rounded-xl border border-black/10 p-4 text-left transition hover:border-[#222] hover:bg-[#F6F6F4] disabled:opacity-50"
+      >
+        <TableQr size={18} aria-hidden="true" />
+        {generating ? "Δημιουργία QR…" : "Generate QR"}
+      </button>
+      {failed && <p role="alert" className="mt-2 text-sm text-red-700">Δεν δημιουργήθηκε το QR. Δοκίμασε ξανά.</p>}
+      {images && (
+        <div className="mt-3 rounded-xl border border-black/10 p-4">
+          <img src={images.png} alt={`QR για ${card.name}`} width={192} height={192} className="mx-auto" />
+          <div className="flex flex-wrap justify-center gap-3">
+            <a href={images.png} download={`zisto-${card.id}-qr.png`} className="rounded-lg border border-black/10 px-4 py-2 text-sm font-semibold">Λήψη PNG</a>
+            <a href={images.svg} download={`zisto-${card.id}-qr.svg`} className="rounded-lg border border-black/10 px-4 py-2 text-sm font-semibold">Λήψη SVG</a>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 type CardsResponse = {
   business_id: string;
@@ -8974,6 +9023,10 @@ if (loading) {
                             ? <><TableCheck size={18} aria-hidden="true" /> Αντιγράφηκε</>
                             : <><TableCopy size={18} aria-hidden="true" /> Αντιγραφή URL</>}
                         </button>
+
+                        {drawerOpen && selectedCard && (
+                          <TableQrCode key={selectedCard.id} card={selectedCard} />
+                        )}
               
                         <button
                           type="button"
