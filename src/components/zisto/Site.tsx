@@ -2623,6 +2623,56 @@ type NfcCard = {
   };
 };
 
+function roundedQrSvg(modules: { size: number; get(row: number, column: number): number }) {
+  const size = modules.size;
+  const margin = 4;
+  const total = size + margin * 2;
+  const pixels = total * 16;
+  const finders = [[0, 0], [size - 7, 0], [0, size - 7]];
+  const dark = (x: number, y: number) =>
+    x >= 0 && y >= 0 && x < size && y < size && Boolean(modules.get(y, x));
+  const parts: string[] = [];
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (!dark(x, y) || finders.some(([fx, fy]) => x >= fx && x < fx + 7 && y >= fy && y < fy + 7)) {
+        continue;
+      }
+
+      const top = dark(x, y - 1);
+      const right = dark(x + 1, y);
+      const bottom = dark(x, y + 1);
+      const left = dark(x - 1, y);
+      const tl = top || left ? 0 : 0.45;
+      const tr = top || right ? 0 : 0.45;
+      const br = bottom || right ? 0 : 0.45;
+      const bl = bottom || left ? 0 : 0.45;
+
+      parts.push(`M${x + tl} ${y}H${x + 1 - tr}Q${x + 1} ${y} ${x + 1} ${y + tr}V${y + 1 - br}Q${x + 1} ${y + 1} ${x + 1 - br} ${y + 1}H${x + bl}Q${x} ${y + 1} ${x} ${y + 1 - bl}V${y + tl}Q${x} ${y} ${x + tl} ${y}Z`);
+    }
+  }
+
+  const finderSvg = finders.map(([x, y]) =>
+    `<g transform="translate(${x} ${y})"><rect width="7" height="7" rx="1.8"/><rect x="1" y="1" width="5" height="5" rx="1" fill="white"/><rect x="2" y="2" width="3" height="3" rx=".8"/></g>`,
+  ).join("");
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${pixels}" height="${pixels}" viewBox="0 0 ${total} ${total}"><rect width="100%" height="100%" fill="white"/><g transform="translate(${margin} ${margin})" fill="black"><path d="${parts.join("")}"/>${finderSvg}</g></svg>`;
+}
+
+async function qrPngFromSvg(svgUrl: string) {
+  const image = new Image();
+  image.src = svgUrl;
+  await image.decode();
+
+  const canvas = document.createElement("canvas");
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Could not export QR as PNG");
+  context.drawImage(image, 0, 0);
+  return canvas.toDataURL("image/png");
+}
+
 function TableQrCode({ card }: { card: NfcCard }) {
   const [images, setImages] = useState<{ png: string; svg: string } | null>(null);
   const [generating, setGenerating] = useState(false);
@@ -2634,12 +2684,10 @@ function TableQrCode({ card }: { card: NfcCard }) {
     try {
       const qr = await import("qrcode");
       const url = `https://zisto.app/q/${encodeURIComponent(card.public_token)}`;
-      const options = { errorCorrectionLevel: "M" as const, margin: 4, width: 512 };
-      const [png, svg] = await Promise.all([
-        qr.toDataURL(url, options),
-        qr.toString(url, { ...options, type: "svg" }),
-      ]);
-      setImages({ png, svg: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` });
+      const matrix = qr.create(url, { errorCorrectionLevel: "H" }).modules;
+      const svg = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(roundedQrSvg(matrix))}`;
+      const png = await qrPngFromSvg(svg);
+      setImages({ png, svg });
     } catch {
       setFailed(true);
     } finally {
