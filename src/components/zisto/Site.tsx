@@ -2684,7 +2684,7 @@ function TableQrCode({ card }: { card: NfcCard }) {
     try {
       const qr = await import("qrcode");
       const url = `https://zisto.app/q/${encodeURIComponent(card.public_token)}`;
-      const matrix = qr.create(url, { errorCorrectionLevel: "H" }).modules;
+      const matrix = qr.create(url, { errorCorrectionLevel: "M" }).modules;
       const svg = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(roundedQrSvg(matrix))}`;
       const png = await qrPngFromSvg(svg);
       setImages({ png, svg });
