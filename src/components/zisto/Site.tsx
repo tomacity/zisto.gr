@@ -1,5 +1,5 @@
 import MenuManagement from "./MenuManagement";
-import { Pencil as TablePencil, Copy as TableCopy, Check as TableCheck, Eye as TableEye, EyeOff as TableEyeOff, Trash2 as TableTrash, X as TableClose } from "lucide-react";
+import { Pencil as TablePencil, Copy as TableCopy, Check as TableCheck, Eye as TableEye, EyeOff as TableEyeOff, Trash2 as TableTrash, X as TableClose, QrCode as TableQr } from "lucide-react";
 import { GlobalLoader } from "../ui/GlobalLoader";
 import { CountUp, MetricValue } from "../ui/CountUp";
 import { startLiveRefresh } from "../../lib/live-refresh.js";
@@ -2622,6 +2622,103 @@ type NfcCard = {
     last_used_at: string | null;
   };
 };
+
+function roundedQrSvg(modules: { size: number; get(row: number, column: number): number }) {
+  const size = modules.size;
+  const margin = 4;
+  const total = size + margin * 2;
+  const pixels = total * 16;
+  const finders = [[0, 0], [size - 7, 0], [0, size - 7]];
+  const dark = (x: number, y: number) =>
+    x >= 0 && y >= 0 && x < size && y < size && Boolean(modules.get(y, x));
+  const parts: string[] = [];
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (!dark(x, y) || finders.some(([fx, fy]) => x >= fx && x < fx + 7 && y >= fy && y < fy + 7)) {
+        continue;
+      }
+
+      const top = dark(x, y - 1);
+      const right = dark(x + 1, y);
+      const bottom = dark(x, y + 1);
+      const left = dark(x - 1, y);
+      const tl = top || left ? 0 : 0.45;
+      const tr = top || right ? 0 : 0.45;
+      const br = bottom || right ? 0 : 0.45;
+      const bl = bottom || left ? 0 : 0.45;
+
+      parts.push(`M${x + tl} ${y}H${x + 1 - tr}Q${x + 1} ${y} ${x + 1} ${y + tr}V${y + 1 - br}Q${x + 1} ${y + 1} ${x + 1 - br} ${y + 1}H${x + bl}Q${x} ${y + 1} ${x} ${y + 1 - bl}V${y + tl}Q${x} ${y} ${x + tl} ${y}Z`);
+    }
+  }
+
+  const finderSvg = finders.map(([x, y]) =>
+    `<g transform="translate(${x} ${y})"><rect width="7" height="7" rx="1.8"/><rect x="1" y="1" width="5" height="5" rx="1" fill="white"/><rect x="2" y="2" width="3" height="3" rx=".8"/></g>`,
+  ).join("");
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${pixels}" height="${pixels}" viewBox="0 0 ${total} ${total}"><rect width="100%" height="100%" fill="white"/><g transform="translate(${margin} ${margin})" fill="black"><path d="${parts.join("")}"/>${finderSvg}</g></svg>`;
+}
+
+async function qrPngFromSvg(svgUrl: string) {
+  const image = new Image();
+  image.src = svgUrl;
+  await image.decode();
+
+  const canvas = document.createElement("canvas");
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Could not export QR as PNG");
+  context.drawImage(image, 0, 0);
+  return canvas.toDataURL("image/png");
+}
+
+function TableQrCode({ card }: { card: NfcCard }) {
+  const [images, setImages] = useState<{ png: string; svg: string } | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function generateQr() {
+    setGenerating(true);
+    setFailed(false);
+    try {
+      const qr = await import("qrcode");
+      const url = `https://zisto.app/q/${encodeURIComponent(card.public_token)}`;
+      const matrix = qr.create(url, { errorCorrectionLevel: "M" }).modules;
+      const svg = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(roundedQrSvg(matrix))}`;
+      const png = await qrPngFromSvg(svg);
+      setImages({ png, svg });
+    } catch {
+      setFailed(true);
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => void generateQr()}
+        disabled={generating || !card.public_token || !card.tracking_url}
+        className="flex w-full items-center gap-3 rounded-xl border border-black/10 p-4 text-left transition hover:border-[#222] hover:bg-[#F6F6F4] disabled:opacity-50"
+      >
+        <TableQr size={18} aria-hidden="true" />
+        {generating ? "Δημιουργία QR…" : "Generate QR"}
+      </button>
+      {failed && <p role="alert" className="mt-2 text-sm text-red-700">Δεν δημιουργήθηκε το QR. Δοκίμασε ξανά.</p>}
+      {images && (
+        <div className="mt-3 rounded-xl border border-black/10 p-4">
+          <img src={images.png} alt={`QR για ${card.name}`} width={192} height={192} className="mx-auto" />
+          <div className="flex flex-wrap justify-center gap-3">
+            <a href={images.png} download={`zisto-${card.id}-qr.png`} className="rounded-lg border border-black/10 px-4 py-2 text-sm font-semibold">Λήψη PNG</a>
+            <a href={images.svg} download={`zisto-${card.id}-qr.svg`} className="rounded-lg border border-black/10 px-4 py-2 text-sm font-semibold">Λήψη SVG</a>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 type CardsResponse = {
   business_id: string;
@@ -8974,6 +9071,10 @@ if (loading) {
                             ? <><TableCheck size={18} aria-hidden="true" /> Αντιγράφηκε</>
                             : <><TableCopy size={18} aria-hidden="true" /> Αντιγραφή URL</>}
                         </button>
+
+                        {drawerOpen && selectedCard && (
+                          <TableQrCode key={selectedCard.id} card={selectedCard} />
+                        )}
               
                         <button
                           type="button"
