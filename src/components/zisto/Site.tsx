@@ -9007,8 +9007,11 @@ if (loading) {
             Τραπέζια
           </h1>
 
-              typeof document !== "undefined" &&
-             {createPortal(
+          <p className="mt-1 text-sm text-black/60">
+            Διαχειρίσου τα τραπέζια, τις κάρτες NFC και τα QR τους.
+          </p>
+
+          {typeof document !== "undefined" && createPortal(
                 <>
                   <div
                     onClick={() => setDrawerOpen(false)}
