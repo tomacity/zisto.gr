@@ -3408,7 +3408,7 @@ function AnalyticsTab({ analytics }: { analytics: AnalyticsResponse }) {
   const selectedIndex = selectedDate && dates.includes(selectedDate) ? dates.indexOf(selectedDate) : Math.max(0, dates.length - 1);
   const step = Math.max(1, Math.ceil(Math.max(0, ...chartSeries.flatMap(item => item.values)) / 4));
   const x = (index: number) => 44 + (dates.length > 1 ? index * 560 / (dates.length - 1) : 280);
-  const y = (value: number) => 166 - value / (step * 4) * 144;
+  const y = (value: number) => 230 - value / (step * 4) * 204;
   const dayLabel = (date: string, short = false) => new Intl.DateTimeFormat("el-GR", short ? { weekday: "short", timeZone: "Europe/Athens" } : { day: "numeric", month: "long", timeZone: "Europe/Athens" }).format(new Date(date + "T12:00:00"));
   const sources = [
     { label: "NFC", value: analytics.sources.nfc, color: RED },
@@ -3430,106 +3430,106 @@ function AnalyticsTab({ analytics }: { analytics: AnalyticsResponse }) {
   const products = [...(selections?.top_products ?? [])].sort((a,b) => b.additions - a.additions);
   const maxProduct = Math.max(1, ...products.map(item => item.additions));
   const events = showAllActivity ? analytics.recent_activity : analytics.recent_activity.slice(0,5);
-  const panel = "min-w-0 rounded-[22px] border border-black/10 bg-white p-4 sm:p-6 md:p-8";
+  const panel = "min-w-0 rounded-[22px] border border-black/10 bg-white p-6 md:p-8";
   const eyebrow = "text-[9px] font-bold uppercase tracking-[0.22em] text-[#DC2727]";
-  const heading = "mt-2 text-[24px] font-black tracking-[-0.04em] md:text-[28px]";
-  const small = "text-[12px] leading-relaxed text-[#222]/55";
+  const heading = "mt-3 text-[28px] font-black tracking-[-0.04em]";
+  const small = "text-[12px] leading-relaxed text-[#222]/50";
   const focus = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DC2727]";
   return (
     <div className="min-w-0 space-y-6">
-      <section aria-label="Βασικά στατιστικά" className="grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4">
+      <section aria-label="Βασικά στατιστικά" className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
         {[
           { label: "Επισκέψεις σήμερα", value: totals.page_views_today, note: totals.unique_visitors_today + " μοναδικοί" },
           { label: "Επισκέψεις εβδομάδας", value: totals.page_views_week, note: totals.unique_visitors_week + " μοναδικοί" },
           { label: "Επισκέψεις μήνα", value: totals.page_views_month, note: totals.unique_visitors_month + " μοναδικοί" },
           { label: "Μοναδικοί επισκέπτες", value: totals.unique_visitors_month, note: "Τρέχων μήνας" },
         ].map((item,index) => (
-          <article key={item.label} className={"min-w-0 rounded-[20px] border p-4 sm:p-5 md:p-6 " + (index === 0 ? "border-[#222] bg-[#222] text-white" : "border-black/10 bg-white text-[#222]")}>
-            <p className={"text-[10px] font-bold uppercase leading-relaxed tracking-[0.12em] " + (index === 0 ? "text-white/65" : "text-[#222]/60")}>{item.label}</p>
-            <p className="mt-4 break-words text-[clamp(26px,4vw,44px)] font-black leading-none tracking-[-0.05em]"><CountUp value={item.value} /></p>
-            <p className={"mt-3 text-[11px] leading-relaxed " + (index === 0 ? "text-white/65" : "text-[#222]/55")}>{item.note}</p>
+          <article key={item.label} className={"min-h-[190px] min-w-0 rounded-[20px] border p-6 " + (index === 0 ? "border-[#222] bg-[#222] text-white" : "border-black/10 bg-white text-[#222]")}>
+            <p className={"text-[9px] font-bold uppercase tracking-[0.2em] " + (index === 0 ? "text-white/45" : "text-[#222]/35")}>{item.label}</p>
+            <p className="mt-8 break-words text-[44px] font-black leading-none tracking-[-0.05em]"><CountUp value={item.value} /></p>
+            <p className={"mt-5 text-[11px] " + (index === 0 ? "text-white/45" : "text-[#222]/40")}>{item.note}</p>
           </article>
         ))}
       </section>
-      <section className={"grid min-w-0 grid-cols-1 gap-4 md:gap-6 " + (nfcEnabled ? "2xl:grid-cols-12" : "")}>
-        <article className={panel + (nfcEnabled ? " 2xl:col-span-8" : "")}>
+      <section className={"grid min-w-0 grid-cols-1 gap-6 " + (nfcEnabled ? "xl:grid-cols-12" : "")}>
+        <article className={panel + (nfcEnabled ? " xl:col-span-8" : "")}>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div><p className={eyebrow}>Δραστηριότητα</p><h2 className={heading}>Επισκεψιμότητα &amp; αλληλεπίδραση</h2><p className={"mt-1 " + small}>Τελευταίες 7 ημέρες</p></div>
-            <span className="flex items-center gap-2 rounded-full bg-[#F6F6F4] px-3 py-2 text-[9px] font-bold uppercase tracking-[0.12em] text-[#222]/60"><span className="h-2 w-2 animate-pulse rounded-full bg-[#DC2727] motion-reduce:animate-none" /> Live</span>
+            <span className="rounded-full bg-[#F6F6F4] px-4 py-2 text-[9px] font-bold uppercase tracking-[0.15em] text-[#222]/40">Live δεδομένα</span>
           </div>
           {dates.length === 0 ? <p className={"py-12 text-center " + small}>Δεν υπάρχουν ακόμη δεδομένα δραστηριότητας.</p> : (
             <>
-              <div className="mt-5 flex flex-wrap gap-2" aria-label="Σειρές γραφήματος">
+              <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2" aria-label="Σειρές γραφήματος">
                 {series.map(item => {
                   const active = chartSeries.some(entry => entry.id === item.id);
                   return <button key={item.id} type="button" aria-pressed={active} disabled={active && chartSeries.length === 1}
                     onClick={() => setHidden(current => active ? [...current.filter(id => id !== item.id), item.id] : current.filter(id => id !== item.id))}
-                    className={"flex items-center gap-2 rounded-full border border-black/10 px-3 py-2 text-[11px] font-bold " + focus + (active ? " bg-[#F6F6F4] text-[#222]" : " bg-white text-[#222]/45")}>
+                    className={"flex items-center gap-2 rounded-[8px] py-2 text-[10px] font-bold uppercase tracking-[0.1em] " + focus + (active ? " text-[#222]" : " text-[#222]/35 line-through")}>
                     <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: active ? item.color : "#D5D5D2" }} />{item.label}
                   </button>;
                 })}
               </div>
-              <div className="mt-4 rounded-[16px] bg-[#F6F6F4] p-4">
-                <p className="text-[11px] font-bold text-[#222]/60">{dayLabel(dates[selectedIndex])}</p>
-                <div className="mt-3 grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:gap-6">
-                  {chartSeries.map(item => <div key={item.id} className="min-w-0 flex-1"><p className="text-[10px] text-[#222]/60">{item.label}</p><p className="mt-1 text-[22px] font-black tracking-[-0.04em]"><CountUp value={item.values[selectedIndex] ?? 0} /></p></div>)}
+              <div className="mt-5 border-t border-black/10 pt-5">
+                <p className="text-[9px] font-bold uppercase tracking-[0.15em] text-[#222]/40">{dayLabel(dates[selectedIndex])}</p>
+                <div className="mt-3 grid grid-cols-2 gap-4 sm:flex sm:flex-wrap sm:gap-6">
+                  {chartSeries.map(item => <div key={item.id} className="min-w-0 flex-1"><p className="text-[10px] text-[#222]/60">{item.label}</p><p className="mt-2 text-[30px] font-black leading-none tracking-[-0.04em]"><CountUp value={item.values[selectedIndex] ?? 0} /></p></div>)}
                 </div>
               </div>
-              <svg viewBox="0 0 640 188" className="mt-4 block h-auto w-full" role="img" aria-label="Γράφημα δραστηριότητας τελευταίων επτά ημερών">
+              <svg viewBox="0 0 640 250" className="mt-6 block h-auto w-full" role="img" aria-label="Γράφημα δραστηριότητας τελευταίων επτά ημερών">
                 {[0,1,2,3,4].map(tick => <g key={tick}><line x1="44" x2="604" y1={y(tick*step)} y2={y(tick*step)} stroke="#EEEEEC" strokeDasharray="4 4"/><text x="37" y={y(tick*step)+4} textAnchor="end" fontSize="12" fill="#777777">{tick*step}</text></g>)}
                 {chartSeries.map(item => (
-                  item.values.length > 1 && <polygon key={item.id + "-area"} points={x(0) + ",166 " + item.values.map((value,index) => x(index)+","+y(value)).join(" ") + " " + x(item.values.length-1) + ",166"} fill={item.color} fillOpacity={0.09} stroke="none" />
+                  item.values.length > 1 && <polygon key={item.id + "-area"} points={x(0) + ",230 " + item.values.map((value,index) => x(index)+","+y(value)).join(" ") + " " + x(item.values.length-1) + ",230"} fill={item.color} fillOpacity={0.09} stroke="none" />
                 ))}
-                <line x1={x(selectedIndex)} x2={x(selectedIndex)} y1="16" y2="166" stroke="#D5D5D2" strokeDasharray="4 4"/>
+                <line x1={x(selectedIndex)} x2={x(selectedIndex)} y1="16" y2="230" stroke="#D5D5D2" strokeDasharray="4 4"/>
                 {chartSeries.map(item => <g key={item.id}><polyline points={item.values.map((value,index) => x(index)+","+y(value)).join(" ")} fill="none" stroke={item.color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/><circle cx={x(selectedIndex)} cy={y(item.values[selectedIndex] ?? 0)} r="4.5" fill={item.color} stroke="white" strokeWidth="1.5"/></g>)}
               </svg>
               <div className="flex gap-1" aria-label="Επιλογή ημέρας">
-                {dates.map((date,index) => <button type="button" key={date} aria-label={dayLabel(date)} aria-pressed={selectedIndex===index} onClick={() => setSelectedDate(date)} className={"min-w-0 flex-1 rounded-[8px] py-2 text-[10px] font-bold uppercase " + focus + (selectedIndex===index ? " bg-[#F6F6F4] text-[#DC2727]" : " text-[#222]/55 hover:bg-[#F6F6F4]")}>{dayLabel(date,true)}</button>)}
+                {dates.map((date,index) => <button type="button" key={date} aria-label={dayLabel(date)} aria-pressed={selectedIndex===index} onClick={() => setSelectedDate(date)} className={"min-w-0 flex-1 rounded-[8px] py-2 text-[9px] font-bold uppercase " + focus + (selectedIndex===index ? " bg-[#F6F6F4] text-[#DC2727]" : " text-[#222]/35 hover:bg-[#F6F6F4]")}>{dayLabel(date,true)}</button>)}
               </div>
             </>
           )}
         </article>
-        {nfcEnabled && <article className={panel + " 2xl:col-span-4"}>
+        {nfcEnabled && <article className={panel + " xl:col-span-4"}>
           <p className={eyebrow}>Πηγές επισκεψιμότητας</p><h2 className={heading}>Από πού έρχονται</h2><p className={"mt-1 " + small}>Καταγεγραμμένες επισκέψεις μέσω NFC, QR ή άμεσης πρόσβασης</p>
-          <div className="mt-6 flex flex-col items-center gap-6 sm:flex-row 2xl:flex-col">
-            <div className="flex aspect-square w-[154px] shrink-0 items-center justify-center rounded-full" style={{background:donut}} aria-hidden="true"><div className="flex h-[77%] w-[77%] flex-col items-center justify-center rounded-full bg-white"><span className="text-[28px] font-black tracking-[-0.05em]"><CountUp value={totalSources}/></span><span className="text-[10px] text-[#222]/55">Επισκέψεις</span></div></div>
-            <div className="w-full min-w-0 flex-1 space-y-3">
-              {sources.map(item => <div key={item.label} className="flex items-center gap-2 text-[12px]"><span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{backgroundColor:item.color}}/><span className="min-w-0 flex-1 font-bold">{item.label}</span><span className="font-bold tabular-nums"><CountUp value={item.value}/></span><span className="w-12 shrink-0 text-right text-[#222]/55"><CountUp value={totalSources ? item.value/totalSources*100 : 0} fractionDigits={1}/>%</span></div>)}
+          <div className="mt-8 flex flex-col items-center gap-8 sm:flex-row xl:flex-col">
+            <div className="flex aspect-square w-[176px] max-w-full shrink-0 items-center justify-center rounded-full" style={{background:donut}} aria-hidden="true"><div className="flex h-[77%] w-[77%] flex-col items-center justify-center rounded-full bg-white"><span className="text-[36px] font-black tracking-[-0.05em]"><CountUp value={totalSources}/></span><span className="text-[10px] text-[#222]/55">Επισκέψεις</span></div></div>
+            <div className="w-full min-w-0 flex-1 divide-y divide-black/10">
+              {sources.map(item => <div key={item.label} className="flex items-center gap-2 py-4 text-[12px]"><span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{backgroundColor:item.color}}/><span className="min-w-0 flex-1 font-bold">{item.label}</span><span className="font-bold tabular-nums"><CountUp value={item.value}/></span><span className="w-12 shrink-0 text-right text-[11px] font-bold text-[#222]/40"><CountUp value={totalSources ? item.value/totalSources*100 : 0} fractionDigits={1}/>%</span></div>)}
             </div>
           </div>
           {totalSources === 0 && <p className={"mt-4 " + small}>Δεν έχουν καταγραφεί ακόμη επισκέψεις από αυτές τις πηγές.</p>}
         </article>}
       </section>
       {interactions.length > 0 && <section>
-        <h2 className="text-[20px] font-black tracking-[-0.04em]">Αλληλεπίδραση πελατών</h2><p className={"mt-1 mb-3 " + small}>Σημερινή δραστηριότητα</p>
+        <p className={eyebrow}>Σημερινή δραστηριότητα</p><h2 className={heading + " mb-4"}>Αλληλεπίδραση πελατών</h2>
         <div className={"grid grid-cols-1 gap-4 md:gap-6 " + (interactions.length>1 ? "md:grid-cols-2" : "")}>
-          {interactions.map(item => <article key={item.label} className={"rounded-[22px] border border-black/10 p-5 md:p-6 " + (item.red ? "bg-[#DC2727] text-white" : "bg-white text-[#222]")}>
-            <p className={"text-[10px] font-bold uppercase tracking-[0.14em] " + (item.red ? "text-white/80" : "text-[#DC2727]")}>{item.label}</p>
-            <div className="mt-3 flex flex-wrap items-end justify-between gap-2"><p className="text-[40px] font-black leading-none tracking-[-0.05em]"><CountUp value={item.rate} fractionDigits={1} suffix="%"/></p><p className={"text-[12px] " + (item.red ? "text-white/85" : "text-[#222]/65")}><CountUp value={item.count}/> {item.unit}</p></div>
-            <div className={"mt-4 h-2 overflow-hidden rounded-full " + (item.red ? "bg-white/25" : "bg-[#EEEEEC]")}><div className={"h-full rounded-full transition-all duration-500 " + (item.red ? "bg-white" : "bg-[#222]")} style={{width:Math.max(0,Math.min(item.rate,100))+"%"}}/></div>
+          {interactions.map(item => <article key={item.label} className={"rounded-[22px] border border-black/10 p-6 md:p-8 " + (item.red ? "bg-[#DC2727] text-white" : "bg-white text-[#222]")}>
+            <p className={"text-[9px] font-bold uppercase tracking-[0.22em] " + (item.red ? "text-white/80" : "text-[#DC2727]")}>{item.label}</p>
+            <div className="mt-6 flex flex-wrap items-end justify-between gap-4"><p className="text-[54px] font-black leading-none tracking-[-0.06em]"><CountUp value={item.rate} fractionDigits={1} suffix="%"/></p><p className={"text-[12px] " + (item.red ? "text-white/85" : "text-[#222]/65")}><CountUp value={item.count}/> {item.unit}</p></div>
+            <div className={"mt-8 h-3 overflow-hidden rounded-full " + (item.red ? "bg-white/25" : "bg-[#EEEEEC]")}><div className={"h-full rounded-full transition-all duration-500 " + (item.red ? "bg-white" : "bg-[#222]")} style={{width:Math.max(0,Math.min(item.rate,100))+"%"}}/></div>
             <p className={"mt-3 text-[11px] leading-relaxed " + (item.red ? "text-white/85" : "text-[#222]/60")}>{item.red ? "Κλικ / επισκέψεις · Δεν μετρά πραγματικές αξιολογήσεις." : "Ανοίγματα / επισκέψεις · Μετρά συμβάντα, όχι μοναδικούς πελάτες."}</p>
           </article>)}
         </div>
       </section>}
       {selections && <section className={panel}>
         <p className={eyebrow}>Τελευταίες {selections.days} ημέρες</p><h2 className={heading}>Οι επιλογές των πελατών</h2>
-        <dl className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {[{label:"Προσθήκες προϊόντων",value:selections.items_added},{label:"Επισκέψεις με επιλογές",value:selections.selection_sessions},{label:"Παρέες που δημιουργήθηκαν",value:selections.groups_created},{label:"Προβολές στον σερβιτόρο",value:selections.waiter_views}].map(item => <div key={item.label} className="min-w-0 rounded-[16px] bg-[#F6F6F4] p-3 sm:p-4"><dt className="text-[11px] leading-relaxed text-[#222]/60">{item.label}</dt><dd className="mt-2 text-[26px] font-black tracking-[-0.04em]"><CountUp value={item.value}/></dd></div>)}
+        <dl className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+          {[{label:"Προσθήκες προϊόντων",value:selections.items_added},{label:"Επισκέψεις με επιλογές",value:selections.selection_sessions},{label:"Παρέες που δημιουργήθηκαν",value:selections.groups_created},{label:"Προβολές στον σερβιτόρο",value:selections.waiter_views}].map(item => <div key={item.label} className="min-w-0 rounded-[16px] bg-[#F6F6F4] p-4"><dt className="text-[11px] leading-relaxed text-[#222]/60">{item.label}</dt><dd className="mt-3 text-[30px] font-black tracking-[-0.04em]"><CountUp value={item.value}/></dd></div>)}
         </dl>
-        <h3 className="mt-6 text-[15px] font-bold">Προϊόντα με τις περισσότερες προσθήκες</h3>
+        <h3 className="mt-8 text-[15px] font-bold">Προϊόντα με τις περισσότερες προσθήκες</h3>
         {products.length === 0 ? <p className={"mt-3 " + small}>Δεν έχουν καταγραφεί ακόμη επιλογές προϊόντων.</p> : <ol className="mt-3 space-y-4">{products.map((product,index) => <li key={product.id}><div className="flex items-center gap-3 text-[12px]"><span className="w-6 shrink-0 text-[#222]/50 tabular-nums">{String(index+1).padStart(2,"0")}</span><span className="min-w-0 flex-1 break-words font-bold">{product.name}</span><span className="shrink-0 font-bold"><CountUp value={product.additions}/> προσθήκες</span></div><div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#EEEEEC]"><div className={"h-full rounded-full " + (index===0 ? "bg-[#DC2727]" : "bg-[#222]")} style={{width:product.additions/maxProduct*100+"%"}}/></div></li>)}</ol>}
         <p className={"mt-5 " + small}>Οι επιλογές δείχνουν ενδιαφέρον στον κατάλογο, όχι επιβεβαιωμένες παραγγελίες ή πωλήσεις.</p>
       </section>}
       {appointments && <section className={panel}>
         <p className={eyebrow}>Ραντεβού</p><h2 className={heading}>Απόδοση προγράμματος</h2>
-        <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">
-          {[{label:"Σήμερα",value:appointments.today},{label:"Αυτή την εβδομάδα",value:appointments.week},{label:"Αυτόν τον μήνα",value:appointments.month},{label:"Ακυρώσεις μήνα",value:appointments.cancelled_month},{label:"Επόμενες 7 ημέρες",value:appointments.upcoming_7_days},{label:"Δημοφιλέστερη ώρα",value:appointments.busiest_hour===null ? "—" : String(appointments.busiest_hour).padStart(2,"0")+":00"}].map(item => <div key={item.label} className="min-w-0 rounded-[16px] bg-[#F6F6F4] p-3 sm:p-4"><p className="text-[11px] text-[#222]/60">{item.label}</p><p className="mt-2 text-[26px] font-black tracking-[-0.04em]"><MetricValue value={item.value}/></p></div>)}
+        <div className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-3 2xl:grid-cols-6">
+          {[{label:"Σήμερα",value:appointments.today},{label:"Αυτή την εβδομάδα",value:appointments.week},{label:"Αυτόν τον μήνα",value:appointments.month},{label:"Ακυρώσεις μήνα",value:appointments.cancelled_month},{label:"Επόμενες 7 ημέρες",value:appointments.upcoming_7_days},{label:"Δημοφιλέστερη ώρα",value:appointments.busiest_hour===null ? "—" : String(appointments.busiest_hour).padStart(2,"0")+":00"}].map(item => <div key={item.label} className="min-w-0 rounded-[16px] bg-[#F6F6F4] p-4"><p className="text-[11px] text-[#222]/60">{item.label}</p><p className="mt-3 text-[30px] font-black tracking-[-0.04em]"><MetricValue value={item.value}/></p></div>)}
         </div>
       </section>}
       <section className={panel}>
         <div className="flex flex-wrap items-start justify-between gap-3"><div><p className={eyebrow}>Live feed</p><h2 className={heading}>Πρόσφατη δραστηριότητα</h2></div><span className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.12em] text-[#222]/60"><span className="h-2 w-2 animate-pulse rounded-full bg-[#DC2727] motion-reduce:animate-none"/> Live</span></div>
-        <div className="mt-4 divide-y divide-black/10">
-          {events.length===0 ? <p className={"py-5 " + small}>Δεν υπάρχει ακόμη δραστηριότητα.</p> : events.map((item,index) => <div key={item.created_at+"-"+item.event_name+"-"+index} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 py-3"><span className="h-2 w-2 rounded-full" style={{backgroundColor:item.source==="nfc"?RED:item.source==="qr"?INK:item.source==="direct"?"#929292":"#D5D5D2"}}/><div className="min-w-0"><p className="break-words text-[12px] font-bold">{item.event_name==="review_click"?"Κλικ για αξιολόγηση":formatEventName(item.event_name)}</p><p className="mt-0.5 text-[11px] text-[#222]/55">{formatSource(item.source)}</p></div><time dateTime={item.created_at} className="text-right font-mono text-[10px] font-bold text-[#222]/55">{new Intl.DateTimeFormat("el-GR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false,timeZone:"Europe/Athens"}).format(new Date(item.created_at))}</time></div>)}
+        <div className="mt-8 divide-y divide-black/10">
+          {events.length===0 ? <p className={"py-5 " + small}>Δεν υπάρχει ακόμη δραστηριότητα.</p> : events.map((item,index) => <div key={item.created_at+"-"+item.event_name+"-"+index} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-4 py-4"><span className="h-2 w-2 rounded-full" style={{backgroundColor:item.source==="nfc"?RED:item.source==="qr"?INK:item.source==="direct"?"#D5D5D2":"#D5D5D2"}}/><div className="min-w-0"><p className="break-words text-[13px] font-bold">{item.event_name==="review_click"?"Κλικ για αξιολόγηση":formatEventName(item.event_name)}</p><p className="mt-0.5 text-[11px] text-[#222]/55">{formatSource(item.source)}</p></div><time dateTime={item.created_at} className="text-right font-mono text-[10px] font-bold text-[#222]/55">{new Intl.DateTimeFormat("el-GR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false,timeZone:"Europe/Athens"}).format(new Date(item.created_at))}</time></div>)}
         </div>
         {analytics.recent_activity.length>5 && <button type="button" aria-expanded={showAllActivity} onClick={()=>setShowAllActivity(current=>!current)} className={"mt-3 w-full rounded-[12px] border border-black/10 px-4 py-3 text-[12px] font-bold hover:bg-[#F6F6F4] "+focus}>{showAllActivity?"Λιγότερα συμβάντα":"Προβολή όλων των πρόσφατων συμβάντων"}</button>}
       </section>
