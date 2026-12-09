@@ -3413,8 +3413,7 @@ function AnalyticsTab({ analytics }: { analytics: AnalyticsResponse }) {
   const sources = [
     { label: "NFC", value: analytics.sources.nfc, color: RED },
     { label: "QR", value: analytics.sources.qr, color: INK },
-    { label: "Άμεση επίσκεψη", value: analytics.sources.direct, color: "#929292" },
-    { label: "Άγνωστο", value: analytics.sources.unknown, color: "#D5D5D2" },
+    { label: "Άμεση επίσκεψη", value: analytics.sources.direct, color: "#D5D5D2" },
   ];
   const totalSources = sources.reduce((sum, item) => sum + item.value, 0);
   let offset = 0;
@@ -3478,6 +3477,9 @@ function AnalyticsTab({ analytics }: { analytics: AnalyticsResponse }) {
               </div>
               <svg viewBox="0 0 640 188" className="mt-4 block h-auto w-full" role="img" aria-label="Γράφημα δραστηριότητας τελευταίων επτά ημερών">
                 {[0,1,2,3,4].map(tick => <g key={tick}><line x1="44" x2="604" y1={y(tick*step)} y2={y(tick*step)} stroke="#EEEEEC" strokeDasharray="4 4"/><text x="37" y={y(tick*step)+4} textAnchor="end" fontSize="12" fill="#777777">{tick*step}</text></g>)}
+                {chartSeries.map(item => (
+                  item.values.length > 1 && <polygon key={item.id + "-area"} points={x(0) + ",166 " + item.values.map((value,index) => x(index)+","+y(value)).join(" ") + " " + x(item.values.length-1) + ",166"} fill={item.color} fillOpacity={0.09} stroke="none" />
+                ))}
                 <line x1={x(selectedIndex)} x2={x(selectedIndex)} y1="16" y2="166" stroke="#D5D5D2" strokeDasharray="4 4"/>
                 {chartSeries.map(item => <g key={item.id}><polyline points={item.values.map((value,index) => x(index)+","+y(value)).join(" ")} fill="none" stroke={item.color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/><circle cx={x(selectedIndex)} cy={y(item.values[selectedIndex] ?? 0)} r="4.5" fill={item.color} stroke="white" strokeWidth="1.5"/></g>)}
               </svg>
@@ -3488,14 +3490,14 @@ function AnalyticsTab({ analytics }: { analytics: AnalyticsResponse }) {
           )}
         </article>
         {nfcEnabled && <article className={panel + " 2xl:col-span-4"}>
-          <p className={eyebrow}>Πηγές επισκεψιμότητας</p><h2 className={heading}>Από πού έρχονται</h2><p className={"mt-1 " + small}>Σύνολο διαθέσιμων καταγραφών επισκέψεων</p>
+          <p className={eyebrow}>Πηγές επισκεψιμότητας</p><h2 className={heading}>Από πού έρχονται</h2><p className={"mt-1 " + small}>Καταγεγραμμένες επισκέψεις μέσω NFC, QR ή άμεσης πρόσβασης</p>
           <div className="mt-6 flex flex-col items-center gap-6 sm:flex-row 2xl:flex-col">
             <div className="flex aspect-square w-[154px] shrink-0 items-center justify-center rounded-full" style={{background:donut}} aria-hidden="true"><div className="flex h-[77%] w-[77%] flex-col items-center justify-center rounded-full bg-white"><span className="text-[28px] font-black tracking-[-0.05em]"><CountUp value={totalSources}/></span><span className="text-[10px] text-[#222]/55">Επισκέψεις</span></div></div>
             <div className="w-full min-w-0 flex-1 space-y-3">
               {sources.map(item => <div key={item.label} className="flex items-center gap-2 text-[12px]"><span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{backgroundColor:item.color}}/><span className="min-w-0 flex-1 font-bold">{item.label}</span><span className="font-bold tabular-nums"><CountUp value={item.value}/></span><span className="w-12 shrink-0 text-right text-[#222]/55"><CountUp value={totalSources ? item.value/totalSources*100 : 0} fractionDigits={1}/>%</span></div>)}
             </div>
           </div>
-          {totalSources === 0 && <p className={"mt-4 " + small}>Δεν έχουν καταγραφεί ακόμη επισκέψεις.</p>}
+          {totalSources === 0 && <p className={"mt-4 " + small}>Δεν έχουν καταγραφεί ακόμη επισκέψεις από αυτές τις πηγές.</p>}
         </article>}
       </section>
       {interactions.length > 0 && <section>
