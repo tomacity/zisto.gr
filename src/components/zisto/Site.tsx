@@ -3398,17 +3398,15 @@ function AnalyticsTab({ analytics }: { analytics: AnalyticsResponse }) {
   const dates = analytics.daily_activity.map(item => item.date);
   const appointmentCounts = new Map(appointments?.daily_activity.map(item => [item.date, item.count] as const) ?? []);
   const series = [
-    { id: "visits", label: "Επισκέψεις", color: RED, values: analytics.daily_activity.map(item => item.page_views) },
-    ...(menuEnabled ? [{ id: "menu", label: "Ανοίγματα μενού", color: INK, values: analytics.daily_activity.map(item => item.menu_opens) }] : []),
+    { id: "visits", label: "Επισκέψεις", color: INK, values: analytics.daily_activity.map(item => item.page_views) },
+    ...(menuEnabled ? [{ id: "menu", label: "Ανοίγματα μενού", color: RED, values: analytics.daily_activity.map(item => item.menu_opens) }] : []),
     ...(reviewsEnabled ? [{ id: "reviews", label: "Κλικ για αξιολόγηση", color: "#777777", values: analytics.daily_activity.map(item => item.review_clicks) }] : []),
     ...(appointments ? [{ id: "appointments", label: "Ραντεβού", color: "#A4A4A4", values: dates.map(date => appointmentCounts.get(date) ?? 0) }] : []),
   ];
   const visible = series.filter(item => !hidden.includes(item.id));
   const chartSeries = visible.length ? visible : series;
   const selectedIndex = selectedDate && dates.includes(selectedDate) ? dates.indexOf(selectedDate) : Math.max(0, dates.length - 1);
-  const step = Math.max(1, Math.ceil(Math.max(0, ...chartSeries.flatMap(item => item.values)) / 4));
-  const x = (index: number) => 44 + (dates.length > 1 ? index * 560 / (dates.length - 1) : 280);
-  const y = (value: number) => 230 - value / (step * 4) * 204;
+  const maxDailyViews = Math.max(1, ...chartSeries.flatMap(item => item.values));
   const dayLabel = (date: string, short = false) => new Intl.DateTimeFormat("el-GR", short ? { weekday: "short", timeZone: "Europe/Athens" } : { day: "numeric", month: "long", timeZone: "Europe/Athens" }).format(new Date(date + "T12:00:00"));
   const sources = [
     { label: "NFC", value: analytics.sources.nfc, color: RED },
@@ -3475,16 +3473,39 @@ function AnalyticsTab({ analytics }: { analytics: AnalyticsResponse }) {
                   {chartSeries.map(item => <div key={item.id} className="min-w-0 flex-1"><p className="text-[10px] text-[#222]/60">{item.label}</p><p className="mt-2 text-[30px] font-black leading-none tracking-[-0.04em]"><CountUp value={item.values[selectedIndex] ?? 0} /></p></div>)}
                 </div>
               </div>
-              <svg viewBox="0 0 640 250" className="mt-6 block h-auto w-full" role="img" aria-label="Γράφημα δραστηριότητας τελευταίων επτά ημερών">
-                {[0,1,2,3,4].map(tick => <g key={tick}><line x1="44" x2="604" y1={y(tick*step)} y2={y(tick*step)} stroke="#EEEEEC" strokeDasharray="4 4"/><text x="37" y={y(tick*step)+4} textAnchor="end" fontSize="12" fill="#777777">{tick*step}</text></g>)}
-                {chartSeries.map(item => (
-                  item.values.length > 1 && <polygon key={item.id + "-area"} points={x(0) + ",230 " + item.values.map((value,index) => x(index)+","+y(value)).join(" ") + " " + x(item.values.length-1) + ",230"} fill={item.color} fillOpacity={0.09} stroke="none" />
+              <div className="mt-8 flex min-w-0 items-end gap-2 sm:gap-3 md:gap-5" aria-label="Γράφημα δραστηριότητας τελευταίων επτά ημερών">
+                {dates.map((date, index) => (
+                  <button
+                    key={date}
+                    type="button"
+                    aria-label={dayLabel(date) + " · " + chartSeries.map(item => item.label + ": " + (item.values[index] ?? 0)).join(", ")}
+                    aria-pressed={selectedIndex === index}
+                    onClick={() => setSelectedDate(date)}
+                    className={"group flex min-w-0 flex-1 flex-col items-center justify-end rounded-[8px] " + focus}
+                  >
+                    <div className="mb-3 flex w-full min-w-0 items-end justify-center gap-1">
+                      {chartSeries.map(item => (
+                        <span key={item.id} className="min-w-0 flex-1 text-center text-[10px] font-bold tabular-nums text-[#222]/40" title={item.label}>
+                          {item.values[index] ?? 0}
+                        </span>
+                      ))}
+                    </div>
+                    <div className="flex h-[210px] w-full min-w-0 items-end gap-1 overflow-hidden rounded-[8px] bg-[#F1F1EF]">
+                      {chartSeries.map(item => {
+                        const value = item.values[index] ?? 0;
+                        return (
+                          <div key={item.id} className="flex h-full min-w-0 flex-1 items-end overflow-hidden rounded-[8px]" title={item.label + ": " + value}>
+                            <div
+                              className="w-full rounded-[8px] transition-all duration-500 motion-reduce:transition-none"
+                              style={{height: (value === 0 ? 0 : value / maxDailyViews * 100) + "%", backgroundColor: item.color}}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <span className={"mt-4 rounded-[8px] px-1 py-2 text-[9px] font-bold uppercase " + (selectedIndex === index ? "bg-[#F6F6F4] text-[#DC2727]" : "text-[#222]/35 group-hover:text-[#222]")}>{dayLabel(date, true)}</span>
+                  </button>
                 ))}
-                <line x1={x(selectedIndex)} x2={x(selectedIndex)} y1="16" y2="230" stroke="#D5D5D2" strokeDasharray="4 4"/>
-                {chartSeries.map(item => <g key={item.id}><polyline points={item.values.map((value,index) => x(index)+","+y(value)).join(" ")} fill="none" stroke={item.color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/><circle cx={x(selectedIndex)} cy={y(item.values[selectedIndex] ?? 0)} r="4.5" fill={item.color} stroke="white" strokeWidth="1.5"/></g>)}
-              </svg>
-              <div className="flex gap-1" aria-label="Επιλογή ημέρας">
-                {dates.map((date,index) => <button type="button" key={date} aria-label={dayLabel(date)} aria-pressed={selectedIndex===index} onClick={() => setSelectedDate(date)} className={"min-w-0 flex-1 rounded-[8px] py-2 text-[9px] font-bold uppercase " + focus + (selectedIndex===index ? " bg-[#F6F6F4] text-[#DC2727]" : " text-[#222]/35 hover:bg-[#F6F6F4]")}>{dayLabel(date,true)}</button>)}
               </div>
             </>
           )}
