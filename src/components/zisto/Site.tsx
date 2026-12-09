@@ -3384,492 +3384,168 @@ function RecentActivity({ events }: { events: AnalyticsEvent[] }) {
 /* ================================================================== */
 /*  DASHBOARD PAGE                                                    */
 /* ================================================================== */
-function AnalyticsTab({
-  analytics,
-}: {
-  analytics: AnalyticsResponse;
-}) {
-  const enabledModules =
-    analytics.business.dashboard_modules ?? [];
-
-  const menuEnabled =
-    enabledModules.includes("menu");
-  const reviewsEnabled =
-    enabledModules.includes("reviews");
-  const nfcEnabled =
-    enabledModules.includes("nfc");
-  const appointmentsEnabled =
-    enabledModules.includes("appointments");
-
-  const totalSources =
-    analytics.sources.nfc +
-    analytics.sources.qr +
-    analytics.sources.direct +
-    analytics.sources.unknown;
-
-  const sourceItems = [
-    {
-      label: "NFC",
-      value: analytics.sources.nfc,
-    },
-    {
-      label: "QR",
-      value: analytics.sources.qr,
-    },
-    {
-      label: "Άμεση επίσκεψη",
-      value: analytics.sources.direct,
-    },
-    {
-      label: "Άγνωστο",
-      value: analytics.sources.unknown,
-    },
+function AnalyticsTab({ analytics }: { analytics: AnalyticsResponse }) {
+  const modules = analytics.business.dashboard_modules ?? [];
+  const menuEnabled = modules.includes("menu");
+  const reviewsEnabled = modules.includes("reviews");
+  const nfcEnabled = modules.includes("nfc");
+  const appointments = modules.includes("appointments") ? analytics.appointments : null;
+  const selections = menuEnabled ? analytics.selection_activity : null;
+  const totals = analytics.totals;
+  const [selectedMetric, setSelectedMetric] = useState("visits");
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [showAllActivity, setShowAllActivity] = useState(false);
+  const dates = analytics.daily_activity.map(item => item.date);
+  const appointmentCounts = new Map(appointments?.daily_activity.map(item => [item.date, item.count] as const) ?? []);
+  const series = [
+    { id: "visits", label: "Επισκέψεις", color: INK, values: analytics.daily_activity.map(item => item.page_views) },
+    ...(menuEnabled ? [{ id: "menu", label: "Ανοίγματα μενού", color: RED, values: analytics.daily_activity.map(item => item.menu_opens) }] : []),
+    ...(reviewsEnabled ? [{ id: "reviews", label: "Κλικ για αξιολόγηση", color: "#777777", values: analytics.daily_activity.map(item => item.review_clicks) }] : []),
+    ...(appointments ? [{ id: "appointments", label: "Ραντεβού", color: "#A4A4A4", values: dates.map(date => appointmentCounts.get(date) ?? 0) }] : []),
   ];
-
-  const useAppointmentChart =
-    appointmentsEnabled &&
-    !menuEnabled &&
-    !nfcEnabled &&
-    Boolean(
-      analytics.appointments
-        ?.daily_activity,
-    );
-
-  const chartData =
-    useAppointmentChart &&
-    analytics.appointments
-      ? analytics.appointments.daily_activity.map(
-          (item) => ({
-            date: item.date,
-            value: item.count,
-          }),
-        )
-      : analytics.daily_activity.map(
-          (item) => ({
-            date: item.date,
-            value: item.page_views,
-          }),
-        );
-
-  const maxDailyViews = Math.max(
-    ...chartData.map(
-      (item) => item.value,
-    ),
-    1,
-  );
-
-  const contextualMetric = (() => {
-    if (
-      appointmentsEnabled &&
-      analytics.appointments
-    ) {
-      return {
-        label: "Ραντεβού εβδομάδας",
-        value: analytics.appointments.week,
-        note: `${analytics.appointments.upcoming_7_days} επόμενες 7 ημέρες`,
-      };
-    }
-
-    if (menuEnabled) {
-      return {
-        label: "Conversion μενού",
-        value: `${percentFormatter.format(analytics.totals.menu_conversion_rate)}%`,
-        note: `${analytics.totals.menu_opens_today} ανοίγματα σήμερα`,
-      };
-    }
-
-    if (reviewsEnabled) {
-      return {
-        label: "Conversion κριτικών",
-        value: `${percentFormatter.format(analytics.totals.review_conversion_rate)}%`,
-        note: `${analytics.totals.review_clicks_today} κλικ σήμερα`,
-      };
-    }
-
-    return {
-      label: "Μοναδικοί επισκέπτες",
-      value:
-        analytics.totals.unique_visitors_month,
-      note: "Τρέχων μήνας",
-    };
-  })();
-
+  const activeMetric = series.find(item => item.id === selectedMetric) ?? series[0];
+  const selectedIndex = selectedDate && dates.includes(selectedDate) ? dates.indexOf(selectedDate) : Math.max(0, dates.length - 1);
+  const maxDailyViews = Math.max(1, ...activeMetric.values);
+  const dayLabel = (date: string, short = false) => new Intl.DateTimeFormat("el-GR", short ? { weekday: "short", timeZone: "Europe/Athens" } : { day: "numeric", month: "long", timeZone: "Europe/Athens" }).format(new Date(date + "T12:00:00"));
+  const sources = [
+    { label: "NFC", value: analytics.sources.nfc, color: RED },
+    { label: "QR", value: analytics.sources.qr, color: INK },
+    { label: "Άμεση επίσκεψη", value: analytics.sources.direct, color: "#D5D5D2" },
+  ];
+  const totalSources = sources.reduce((sum, item) => sum + item.value, 0);
+  let offset = 0;
+  const stops = sources.map(item => {
+    const start = offset;
+    offset += totalSources > 0 ? item.value / totalSources * 100 : 0;
+    return item.color + " " + start + "% " + offset + "%";
+  });
+  const donut = totalSources > 0 ? "conic-gradient(" + stops.join(", ") + ")" : "#EEEEEC";
+  const interactions = [
+    ...(menuEnabled ? [{ label: "Ανοίγματα μενού", rate: totals.menu_conversion_rate, count: totals.menu_opens_today, unit: "ανοίγματα σήμερα", red: false }] : []),
+    ...(reviewsEnabled ? [{ label: "Κλικ για αξιολόγηση", rate: totals.review_conversion_rate, count: totals.review_clicks_today, unit: "κλικ σήμερα", red: true }] : []),
+  ];
+  const products = [...(selections?.top_products ?? [])].sort((a,b) => b.additions - a.additions);
+  const maxProduct = Math.max(1, ...products.map(item => item.additions));
+  const events = showAllActivity ? analytics.recent_activity : analytics.recent_activity.slice(0,5);
+  const panel = "min-w-0 rounded-[22px] border border-black/10 bg-white p-6 md:p-8";
+  const eyebrow = "text-[9px] font-bold uppercase tracking-[0.22em] text-[#DC2727]";
+  const heading = "mt-3 text-[28px] font-black tracking-[-0.04em]";
+  const small = "text-[12px] leading-relaxed text-[#222]/50";
+  const focus = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DC2727]";
   return (
-    <div className="space-y-6">
-      <section className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+    <div className="min-w-0 space-y-6">
+      <section aria-label="Βασικά στατιστικά" className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
         {[
-          {
-            label: "Επισκέψεις σήμερα",
-            value:
-              analytics.totals.page_views_today,
-            note: `${analytics.totals.unique_visitors_today} μοναδικοί`,
-          },
-          {
-            label: "Επισκέψεις εβδομάδας",
-            value:
-              analytics.totals.page_views_week,
-            note: `${analytics.totals.unique_visitors_week} μοναδικοί`,
-          },
-          {
-            label: "Επισκέψεις μήνα",
-            value:
-              analytics.totals.page_views_month,
-            note: `${analytics.totals.unique_visitors_month} μοναδικοί`,
-          },
-          contextualMetric,
-        ].map((item, index) => (
-          <article
-            key={item.label}
-            className={`min-h-[190px] rounded-[20px] border p-6 ${
-              index === 0
-                ? "border-[#222] bg-[#222] text-white"
-                : "border-black/10 bg-white text-[#222]"
-            }`}
-          >
-            <p
-              className={`text-[9px] font-bold uppercase tracking-[0.2em] ${
-                index === 0
-                  ? "text-white/45"
-                  : "text-[#222]/35"
-              }`}
-            >
-              {item.label}
-            </p>
-
-            <p className="mt-8 text-[44px] font-black leading-none tracking-[-0.05em]">
-              <MetricValue value={item.value} />
-            </p>
-
-            <p
-              className={`mt-5 text-[11px] ${
-                index === 0
-                  ? "text-white/45"
-                  : "text-[#222]/40"
-              }`}
-            >
-              {item.note}
-            </p>
+          { label: "Επισκέψεις σήμερα", value: totals.page_views_today, note: totals.unique_visitors_today + " μοναδικοί" },
+          { label: "Επισκέψεις εβδομάδας", value: totals.page_views_week, note: totals.unique_visitors_week + " μοναδικοί" },
+          { label: "Επισκέψεις μήνα", value: totals.page_views_month, note: totals.unique_visitors_month + " μοναδικοί" },
+          { label: "Μοναδικοί επισκέπτες", value: totals.unique_visitors_month, note: "Τρέχων μήνας" },
+        ].map((item,index) => (
+          <article key={item.label} className={"min-h-[190px] min-w-0 rounded-[20px] border p-6 " + (index === 0 ? "border-[#222] bg-[#222] text-white" : "border-black/10 bg-white text-[#222]")}>
+            <p className={"text-[9px] font-bold uppercase tracking-[0.2em] " + (index === 0 ? "text-white/45" : "text-[#222]/35")}>{item.label}</p>
+            <p className="mt-8 break-words text-[44px] font-black leading-none tracking-[-0.05em]"><CountUp value={item.value} /></p>
+            <p className={"mt-5 text-[11px] " + (index === 0 ? "text-white/45" : "text-[#222]/40")}>{item.note}</p>
           </article>
         ))}
       </section>
-
-      <section className={`grid grid-cols-1 gap-6 ${
-        nfcEnabled
-          ? "xl:grid-cols-12"
-          : ""
-      }`}>
-        <article className={`rounded-[22px] border border-black/10 bg-white p-6 md:p-8 ${
-          nfcEnabled
-            ? "xl:col-span-8"
-            : ""
-        }`}>
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <p className="text-[9px] font-bold uppercase tracking-[0.22em] text-[#DC2727]">
-                Δραστηριότητα
-              </p>
-
-              <h2 className="mt-3 text-[28px] font-black tracking-[-0.04em]">
-                {useAppointmentChart
-                  ? "Ραντεβού τελευταίων 7 ημερών"
-                  : "Επισκέψεις τελευταίων 7 ημερών"}
-              </h2>
-            </div>
-
-            <span className="rounded-full bg-[#F6F6F4] px-4 py-2 text-[9px] font-bold uppercase tracking-[0.15em] text-[#222]/40">
-              Live δεδομένα
-            </span>
+      <section className={"grid min-w-0 grid-cols-1 gap-6 " + (nfcEnabled ? "xl:grid-cols-12" : "")}>
+        <article className={panel + (nfcEnabled ? " xl:col-span-8" : "")}>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div><p className={eyebrow}>Δραστηριότητα</p><h2 className={heading}>Επισκεψιμότητα &amp; αλληλεπίδραση</h2><p className={"mt-1 " + small}>Τελευταίες 7 ημέρες</p></div>
+            <span className="rounded-full bg-[#F6F6F4] px-4 py-2 text-[9px] font-bold uppercase tracking-[0.15em] text-[#222]/40">Live δεδομένα</span>
           </div>
-
-          <div className="mt-10 flex h-[280px] items-end gap-3 md:gap-5">
-            {chartData.map(
-              (item) => {
-                const height =
-                  item.value === 0
-                    ? 4
-                    : Math.max(
-                        12,
-                        (item.value /
-                          maxDailyViews) *
-                          100,
-                      );
-
-                return (
-                  <div
-                    key={item.date}
-                    className="flex min-w-0 flex-1 flex-col items-center justify-end"
-                  >
-                    <span className="mb-3 text-[10px] font-bold text-[#222]/40">
-                      {item.value}
-                    </span>
-
-                    <div className="flex h-[210px] w-full items-end rounded-[8px] bg-[#F1F1EF]">
-                      <div
-                        className="w-full rounded-[8px] bg-[#222] transition-all duration-500"
-                        style={{
-                          height: `${height}%`,
-                        }}
-                      />
-                    </div>
-
-                    <span className="mt-4 text-[9px] font-bold uppercase text-[#222]/35">
-                      {new Intl.DateTimeFormat(
-                        "el-GR",
-                        {
-                          weekday: "short",
-                          timeZone:
-                            "Europe/Athens",
-                        },
-                      ).format(
-                        new Date(
-                          `${item.date}T12:00:00`,
-                        ),
-                      )}
-                    </span>
-                  </div>
-                );
-              },
-            )}
-          </div>
-        </article>
-
-        {nfcEnabled && (
-          <article className="rounded-[22px] border border-black/10 bg-white p-6 md:p-8 xl:col-span-4">
-            <p className="text-[9px] font-bold uppercase tracking-[0.22em] text-[#DC2727]">
-              Πηγές επισκεψιμότητας
-            </p>
-
-            <h2 className="mt-3 text-[28px] font-black tracking-[-0.04em]">
-              Από πού έρχονται
-            </h2>
-
-            <div className="mt-8 space-y-6">
-              {sourceItems.map((source) => {
-                const percentage =
-                  totalSources > 0
-                    ? (source.value /
-                        totalSources) *
-                      100
-                    : 0;
-
-                return (
-                  <div key={source.label}>
-                    <div className="flex items-center justify-between">
-                      <span className="text-[12px] font-bold">
-                        {source.label}
-                      </span>
-
-                      <span className="text-[11px] font-bold text-[#222]/40">
-                        <CountUp value={source.value} />{" "}
-                        ·{" "}
-                        <CountUp value={percentage} fractionDigits={1} />
-                        %
-                      </span>
-                    </div>
-
-                    <div className="mt-3 h-2 overflow-hidden rounded-full bg-[#EEEEEC]">
-                      <div
-                        className="h-full rounded-full bg-[#DC2727] transition-all duration-500"
-                        style={{
-                          width: `${percentage}%`,
-                        }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </article>
-        )}
-      </section>
-
-      {(menuEnabled || reviewsEnabled) && (
-        <section className={`grid grid-cols-1 gap-6 ${
-          menuEnabled && reviewsEnabled
-            ? "md:grid-cols-2"
-            : ""
-        }`}>
-          {menuEnabled && (
-            <article className="rounded-[22px] border border-black/10 bg-white p-6 md:p-8">
-              <p className="text-[9px] font-bold uppercase tracking-[0.22em] text-[#DC2727]">
-                Conversion μενού
-              </p>
-
-              <div className="mt-6 flex items-end justify-between gap-4">
-                <p className="text-[54px] font-black leading-none tracking-[-0.06em]">
-                  <CountUp value={analytics.totals.menu_conversion_rate} fractionDigits={1} />
-                  %
-                </p>
-
-                <p className="text-right text-[11px] leading-relaxed text-[#222]/40">
-                  {
-                    analytics.totals
-                      .menu_opens_today
-                  }{" "}
-                  ανοίγματα σήμερα
-                </p>
+          {dates.length === 0 ? <p className={"py-12 text-center " + small}>Δεν υπάρχουν ακόμη δεδομένα δραστηριότητας.</p> : (
+            <>
+              <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2" aria-label="Κατηγορία δεδομένων γραφήματος">
+                {series.map(item => {
+                  const active = activeMetric.id === item.id;
+                  return <button key={item.id} type="button" aria-pressed={active}
+                    onClick={() => setSelectedMetric(item.id)}
+                    className={"flex items-center gap-2 rounded-[8px] px-2 py-2 text-[10px] font-bold uppercase tracking-[0.1em] transition-colors " + focus + (active ? " bg-[#F6F6F4] text-[#222]" : " text-[#222]/45 hover:bg-[#F6F6F4]")}>
+                    <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: item.color, opacity: active ? 1 : 0.45 }} />{item.label}
+                  </button>;
+                })}
               </div>
-
-              <div className="mt-8 h-3 overflow-hidden rounded-full bg-[#EEEEEC]">
-                <div
-                  className="h-full rounded-full bg-[#222]"
-                  style={{
-                    width: `${Math.min(
-                      analytics.totals
-                        .menu_conversion_rate,
-                      100,
-                    )}%`,
-                  }}
-                />
-              </div>
-            </article>
-          )}
-
-          {reviewsEnabled && (
-            <article className="rounded-[22px] border border-black/10 bg-[#DC2727] p-6 text-white md:p-8">
-              <p className="text-[9px] font-bold uppercase tracking-[0.22em] text-white/50">
-                Conversion κριτικών
-              </p>
-
-              <div className="mt-6 flex items-end justify-between gap-4">
-                <p className="text-[54px] font-black leading-none tracking-[-0.06em]">
-                  <CountUp value={analytics.totals.review_conversion_rate} fractionDigits={1} />
-                  %
-                </p>
-
-                <p className="text-right text-[11px] leading-relaxed text-white/55">
-                  {
-                    analytics.totals
-                      .review_clicks_today
-                  }{" "}
-                  κλικ σήμερα
-                </p>
-              </div>
-
-              <div className="mt-8 h-3 overflow-hidden rounded-full bg-white/20">
-                <div
-                  className="h-full rounded-full bg-white"
-                  style={{
-                    width: `${Math.min(
-                      analytics.totals
-                        .review_conversion_rate,
-                      100,
-                    )}%`,
-                  }}
-                />
-              </div>
-            </article>
-          )}
-        </section>
-      )}
-
-      {appointmentsEnabled &&
-        analytics.appointments && (
-          <section className="rounded-[22px] border border-black/10 bg-white p-6 md:p-8">
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div>
-                <p className="text-[9px] font-bold uppercase tracking-[0.22em] text-[#DC2727]">
-                  Ραντεβού
-                </p>
-                <h2 className="mt-3 text-[28px] font-black tracking-[-0.04em]">
-                  Απόδοση προγράμματος
-                </h2>
-              </div>
-
-              <span className="rounded-full bg-[#F6F6F4] px-4 py-2 text-[9px] font-bold uppercase tracking-[0.15em] text-[#222]/45">
-                Πραγματικά δεδομένα
-              </span>
-            </div>
-
-            <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-              {[
-                {
-                  label: "Σήμερα",
-                  value:
-                    analytics.appointments.today,
-                },
-                {
-                  label: "Αυτή την εβδομάδα",
-                  value:
-                    analytics.appointments.week,
-                },
-                {
-                  label: "Αυτόν τον μήνα",
-                  value:
-                    analytics.appointments.month,
-                },
-                {
-                  label: "Ακυρώσεις μήνα",
-                  value:
-                    analytics.appointments
-                      .cancelled_month,
-                },
-                {
-                  label: "Δημοφιλέστερη ώρα",
-                  value:
-                    analytics.appointments
-                      .busiest_hour === null
-                      ? "—"
-                      : `${String(
-                          analytics.appointments
-                            .busiest_hour,
-                        ).padStart(2, "0")}:00`,
-                },
-              ].map((item) => (
-                <div
-                  key={item.label}
-                  className="rounded-[18px] bg-[#F6F6F4] p-5"
-                >
-                  <p className="text-[9px] font-bold uppercase tracking-[0.15em] text-[#222]/35">
-                    {item.label}
-                  </p>
-                  <p className="mt-4 text-[30px] font-black tracking-[-0.04em]">
-                    <MetricValue value={item.value} />
-                  </p>
+              <div className="mt-5 border-t border-black/10 pt-5">
+                <p className="text-[9px] font-bold uppercase tracking-[0.15em] text-[#222]/40">{dayLabel(dates[selectedIndex])}</p>
+                <div className="mt-3 grid grid-cols-2 gap-4 sm:flex sm:flex-wrap sm:gap-6">
+                  <div className="min-w-0 flex-1"><p className="text-[10px] text-[#222]/60">{activeMetric.label}</p><p className="mt-2 text-[30px] font-black leading-none tracking-[-0.04em]"><CountUp value={activeMetric.values[selectedIndex] ?? 0} /></p></div>
                 </div>
-              ))}
-            </div>
-          </section>
-        )}
-
-+      {menuEnabled && analytics.selection_activity && (
-        <section className="rounded-[22px] border border-black/10 bg-white p-6 md:p-8">
-          <p className="text-[9px] font-bold uppercase tracking-[0.22em] text-[#DC2727]">Τελευταίες 7 ημέρες</p>
-          <h2 className="mt-3 text-[28px] font-black tracking-[-0.04em]">Οι επιλογές των πελατών</h2>
-          <p className="mt-2 text-[12px] text-[#222]/50">Ενδιαφέρον στον κατάλογο. Οι επιλογές δεν αποτελούν επιβεβαιωμένες παραγγελίες ή πωλήσεις.</p>
-          <dl className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-            {[
-              {label:"Προσθήκες προϊόντων",value:analytics.selection_activity.items_added},
-              {label:"Επισκέψεις με επιλογές",value:analytics.selection_activity.selection_sessions},
-              {label:"Παρέες που δημιουργήθηκαν",value:analytics.selection_activity.groups_created},
-              {label:"Προβολές στον σερβιτόρο",value:analytics.selection_activity.waiter_views},
-            ].map(item=>(
-              <div key={item.label} className="rounded-[16px] bg-[#F6F6F4] p-4">
-                <dt className="text-[11px] text-[#222]/50">{item.label}</dt>
-                <dd className="mt-3 text-[30px] font-black"><CountUp value={item.value} /></dd>
               </div>
-            ))}
-          </dl>
-          <h3 className="mt-8 text-[15px] font-bold">Προϊόντα με τις περισσότερες προσθήκες</h3>
-          {analytics.selection_activity.top_products.length === 0 ? (
-            <p className="mt-3 text-[12px] text-[#222]/45">Δεν έχουν καταγραφεί ακόμη επιλογές προϊόντων.</p>
-          ) : (
-            <ol className="mt-3 divide-y divide-black/10">
-              {analytics.selection_activity.top_products.map(product=>(
-                <li key={product.id} className="flex items-center justify-between gap-4 py-3 text-[13px]">
-                  <span>{product.name}</span><span className="shrink-0 font-bold"><CountUp value={product.additions} /> προσθήκες</span>
-                </li>
-              ))}
-            </ol>
+              <div className="mt-8 flex min-w-0 items-end gap-2 sm:gap-3 md:gap-5" aria-label="Γράφημα δραστηριότητας τελευταίων επτά ημερών">
+                {dates.map((date, index) => (
+                  <button
+                    key={date}
+                    type="button"
+                    aria-label={dayLabel(date) + " · " + activeMetric.label + ": " + (activeMetric.values[index] ?? 0)}
+                    aria-pressed={selectedIndex === index}
+                    onClick={() => setSelectedDate(date)}
+                    className={"group flex min-w-0 flex-1 flex-col items-center justify-end rounded-[8px] " + focus}
+                  >
+                    <span className="mb-3 text-center text-[10px] font-bold tabular-nums text-[#222]/40">
+                      <CountUp value={activeMetric.values[index] ?? 0} />
+                    </span>
+                    <div className="flex h-[210px] w-full min-w-0 items-end overflow-hidden rounded-[8px] bg-[#F1F1EF]">
+                      <div
+                        className="w-full rounded-[8px] transition-all duration-500 motion-reduce:transition-none"
+                        style={{ height: ((activeMetric.values[index] ?? 0) / maxDailyViews * 100) + "%", backgroundColor: activeMetric.color }}
+                      />
+                    </div>
+                    <span className={"mt-4 rounded-[8px] px-1 py-2 text-[9px] font-bold uppercase " + (selectedIndex === index ? "bg-[#F6F6F4] text-[#DC2727]" : "text-[#222]/35 group-hover:text-[#222]")}>{dayLabel(date, true)}</span>
+                  </button>
+                ))}
+              </div>
+            </>
           )}
-        </section>
-      )}
-      <RecentActivity
-        events={analytics.recent_activity}
-      />
+        </article>
+        {nfcEnabled && <article className={panel + " xl:col-span-4"}>
+          <p className={eyebrow}>Πηγές επισκεψιμότητας</p><h2 className={heading}>Από πού έρχονται</h2><p className={"mt-1 " + small}>Καταγεγραμμένες επισκέψεις μέσω NFC, QR ή άμεσης πρόσβασης</p>
+          <div className="mt-8 flex flex-col items-center gap-8 sm:flex-row xl:flex-col">
+            <div className="flex aspect-square w-[176px] max-w-full shrink-0 items-center justify-center rounded-full" style={{background:donut}} aria-hidden="true"><div className="flex h-[77%] w-[77%] flex-col items-center justify-center rounded-full bg-white"><span className="text-[36px] font-black tracking-[-0.05em]"><CountUp value={totalSources}/></span><span className="text-[10px] text-[#222]/55">Επισκέψεις</span></div></div>
+            <div className="w-full min-w-0 flex-1 divide-y divide-black/10">
+              {sources.map(item => <div key={item.label} className="flex items-center gap-2 py-4 text-[12px]"><span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{backgroundColor:item.color}}/><span className="min-w-0 flex-1 font-bold">{item.label}</span><span className="font-bold tabular-nums"><CountUp value={item.value}/></span><span className="w-12 shrink-0 text-right text-[11px] font-bold text-[#222]/40"><CountUp value={totalSources ? item.value/totalSources*100 : 0} fractionDigits={1}/>%</span></div>)}
+            </div>
+          </div>
+          {totalSources === 0 && <p className={"mt-4 " + small}>Δεν έχουν καταγραφεί ακόμη επισκέψεις από αυτές τις πηγές.</p>}
+        </article>}
+      </section>
+      {interactions.length > 0 && <section>
+        <p className={eyebrow}>Σημερινή δραστηριότητα</p><h2 className={heading + " mb-4"}>Αλληλεπίδραση πελατών</h2>
+        <div className={"grid grid-cols-1 gap-4 md:gap-6 " + (interactions.length>1 ? "md:grid-cols-2" : "")}>
+          {interactions.map(item => <article key={item.label} className={"rounded-[22px] border border-black/10 p-6 md:p-8 " + (item.red ? "bg-[#DC2727] text-white" : "bg-white text-[#222]")}>
+            <p className={"text-[9px] font-bold uppercase tracking-[0.22em] " + (item.red ? "text-white/80" : "text-[#DC2727]")}>{item.label}</p>
+            <div className="mt-6 flex flex-wrap items-end justify-between gap-4"><p className="text-[54px] font-black leading-none tracking-[-0.06em]"><CountUp value={item.rate} fractionDigits={1} suffix="%"/></p><p className={"text-[12px] " + (item.red ? "text-white/85" : "text-[#222]/65")}><CountUp value={item.count}/> {item.unit}</p></div>
+            <div className={"mt-8 h-3 overflow-hidden rounded-full " + (item.red ? "bg-white/25" : "bg-[#EEEEEC]")}><div className={"h-full rounded-full transition-all duration-500 " + (item.red ? "bg-white" : "bg-[#222]")} style={{width:Math.max(0,Math.min(item.rate,100))+"%"}}/></div>
+            <p className={"mt-3 text-[11px] leading-relaxed " + (item.red ? "text-white/85" : "text-[#222]/60")}>{item.red ? "Κλικ / επισκέψεις · Δεν μετρά πραγματικές αξιολογήσεις." : "Ανοίγματα / επισκέψεις · Μετρά συμβάντα, όχι μοναδικούς πελάτες."}</p>
+          </article>)}
+        </div>
+      </section>}
+      {selections && <section className={panel}>
+        <p className={eyebrow}>Τελευταίες {selections.days} ημέρες</p><h2 className={heading}>Οι επιλογές των πελατών</h2>
+        <dl className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+          {[{label:"Προσθήκες προϊόντων",value:selections.items_added},{label:"Επισκέψεις με επιλογές",value:selections.selection_sessions},{label:"Παρέες που δημιουργήθηκαν",value:selections.groups_created},{label:"Προβολές στον σερβιτόρο",value:selections.waiter_views}].map(item => <div key={item.label} className="min-w-0 rounded-[16px] bg-[#F6F6F4] p-4"><dt className="text-[11px] leading-relaxed text-[#222]/60">{item.label}</dt><dd className="mt-3 text-[30px] font-black tracking-[-0.04em]"><CountUp value={item.value}/></dd></div>)}
+        </dl>
+        <h3 className="mt-8 text-[15px] font-bold">Προϊόντα με τις περισσότερες προσθήκες</h3>
+        {products.length === 0 ? <p className={"mt-3 " + small}>Δεν έχουν καταγραφεί ακόμη επιλογές προϊόντων.</p> : <ol className="mt-3 space-y-4">{products.map((product,index) => <li key={product.id}><div className="flex items-center gap-3 text-[12px]"><span className="w-6 shrink-0 text-[#222]/50 tabular-nums">{String(index+1).padStart(2,"0")}</span><span className="min-w-0 flex-1 break-words font-bold">{product.name}</span><span className="shrink-0 font-bold"><CountUp value={product.additions}/> προσθήκες</span></div><div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#EEEEEC]"><div className={"h-full rounded-full " + (index===0 ? "bg-[#DC2727]" : "bg-[#222]")} style={{width:product.additions/maxProduct*100+"%"}}/></div></li>)}</ol>}
+        <p className={"mt-5 " + small}>Οι επιλογές δείχνουν ενδιαφέρον στον κατάλογο, όχι επιβεβαιωμένες παραγγελίες ή πωλήσεις.</p>
+      </section>}
+      {appointments && <section className={panel}>
+        <p className={eyebrow}>Ραντεβού</p><h2 className={heading}>Απόδοση προγράμματος</h2>
+        <div className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-3 2xl:grid-cols-6">
+          {[{label:"Σήμερα",value:appointments.today},{label:"Αυτή την εβδομάδα",value:appointments.week},{label:"Αυτόν τον μήνα",value:appointments.month},{label:"Ακυρώσεις μήνα",value:appointments.cancelled_month},{label:"Επόμενες 7 ημέρες",value:appointments.upcoming_7_days},{label:"Δημοφιλέστερη ώρα",value:appointments.busiest_hour===null ? "—" : String(appointments.busiest_hour).padStart(2,"0")+":00"}].map(item => <div key={item.label} className="min-w-0 rounded-[16px] bg-[#F6F6F4] p-4"><p className="text-[11px] text-[#222]/60">{item.label}</p><p className="mt-3 text-[30px] font-black tracking-[-0.04em]"><MetricValue value={item.value}/></p></div>)}
+        </div>
+      </section>}
+      <section className={panel}>
+        <div className="flex flex-wrap items-start justify-between gap-3"><div><p className={eyebrow}>Live feed</p><h2 className={heading}>Πρόσφατη δραστηριότητα</h2></div><span className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.12em] text-[#222]/60"><span className="h-2 w-2 animate-pulse rounded-full bg-[#DC2727] motion-reduce:animate-none"/> Live</span></div>
+        <div className="mt-8 divide-y divide-black/10">
+          {events.length===0 ? <p className={"py-5 " + small}>Δεν υπάρχει ακόμη δραστηριότητα.</p> : events.map((item,index) => <div key={item.created_at+"-"+item.event_name+"-"+index} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-4 py-4"><span className="h-2 w-2 rounded-full" style={{backgroundColor:item.source==="nfc"?RED:item.source==="qr"?INK:item.source==="direct"?"#D5D5D2":"#D5D5D2"}}/><div className="min-w-0"><p className="break-words text-[13px] font-bold">{item.event_name==="review_click"?"Κλικ για αξιολόγηση":formatEventName(item.event_name)}</p><p className="mt-0.5 text-[11px] text-[#222]/55">{formatSource(item.source)}</p></div><time dateTime={item.created_at} className="text-right font-mono text-[10px] font-bold text-[#222]/55">{new Intl.DateTimeFormat("el-GR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false,timeZone:"Europe/Athens"}).format(new Date(item.created_at))}</time></div>)}
+        </div>
+        {analytics.recent_activity.length>5 && <button type="button" aria-expanded={showAllActivity} onClick={()=>setShowAllActivity(current=>!current)} className={"mt-3 w-full rounded-[12px] border border-black/10 px-4 py-3 text-[12px] font-bold hover:bg-[#F6F6F4] "+focus}>{showAllActivity?"Λιγότερα συμβάντα":"Προβολή όλων των πρόσφατων συμβάντων"}</button>}
+      </section>
     </div>
   );
 }
+
 
 function ReviewsTab({
   analytics,
