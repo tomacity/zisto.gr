@@ -3392,7 +3392,7 @@ function AnalyticsTab({ analytics }: { analytics: AnalyticsResponse }) {
   const appointments = modules.includes("appointments") ? analytics.appointments : null;
   const selections = menuEnabled ? analytics.selection_activity : null;
   const totals = analytics.totals;
-  const [hidden, setHidden] = useState<string[]>([]);
+  const [selectedMetric, setSelectedMetric] = useState("visits");
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [showAllActivity, setShowAllActivity] = useState(false);
   const dates = analytics.daily_activity.map(item => item.date);
@@ -3403,10 +3403,9 @@ function AnalyticsTab({ analytics }: { analytics: AnalyticsResponse }) {
     ...(reviewsEnabled ? [{ id: "reviews", label: "Κλικ για αξιολόγηση", color: "#777777", values: analytics.daily_activity.map(item => item.review_clicks) }] : []),
     ...(appointments ? [{ id: "appointments", label: "Ραντεβού", color: "#A4A4A4", values: dates.map(date => appointmentCounts.get(date) ?? 0) }] : []),
   ];
-  const visible = series.filter(item => !hidden.includes(item.id));
-  const chartSeries = visible.length ? visible : series;
+  const activeMetric = series.find(item => item.id === selectedMetric) ?? series[0];
   const selectedIndex = selectedDate && dates.includes(selectedDate) ? dates.indexOf(selectedDate) : Math.max(0, dates.length - 1);
-  const maxDailyViews = Math.max(1, ...chartSeries.flatMap(item => item.values));
+  const maxDailyViews = Math.max(1, ...activeMetric.values);
   const dayLabel = (date: string, short = false) => new Intl.DateTimeFormat("el-GR", short ? { weekday: "short", timeZone: "Europe/Athens" } : { day: "numeric", month: "long", timeZone: "Europe/Athens" }).format(new Date(date + "T12:00:00"));
   const sources = [
     { label: "NFC", value: analytics.sources.nfc, color: RED },
@@ -3457,20 +3456,20 @@ function AnalyticsTab({ analytics }: { analytics: AnalyticsResponse }) {
           </div>
           {dates.length === 0 ? <p className={"py-12 text-center " + small}>Δεν υπάρχουν ακόμη δεδομένα δραστηριότητας.</p> : (
             <>
-              <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2" aria-label="Σειρές γραφήματος">
+              <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2" aria-label="Κατηγορία δεδομένων γραφήματος">
                 {series.map(item => {
-                  const active = chartSeries.some(entry => entry.id === item.id);
-                  return <button key={item.id} type="button" aria-pressed={active} disabled={active && chartSeries.length === 1}
-                    onClick={() => setHidden(current => active ? [...current.filter(id => id !== item.id), item.id] : current.filter(id => id !== item.id))}
-                    className={"flex items-center gap-2 rounded-[8px] py-2 text-[10px] font-bold uppercase tracking-[0.1em] " + focus + (active ? " text-[#222]" : " text-[#222]/35 line-through")}>
-                    <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: active ? item.color : "#D5D5D2" }} />{item.label}
+                  const active = activeMetric.id === item.id;
+                  return <button key={item.id} type="button" aria-pressed={active}
+                    onClick={() => setSelectedMetric(item.id)}
+                    className={"flex items-center gap-2 rounded-[8px] px-2 py-2 text-[10px] font-bold uppercase tracking-[0.1em] transition-colors " + focus + (active ? " bg-[#F6F6F4] text-[#222]" : " text-[#222]/45 hover:bg-[#F6F6F4]")}>
+                    <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: item.color, opacity: active ? 1 : 0.45 }} />{item.label}
                   </button>;
                 })}
               </div>
               <div className="mt-5 border-t border-black/10 pt-5">
                 <p className="text-[9px] font-bold uppercase tracking-[0.15em] text-[#222]/40">{dayLabel(dates[selectedIndex])}</p>
                 <div className="mt-3 grid grid-cols-2 gap-4 sm:flex sm:flex-wrap sm:gap-6">
-                  {chartSeries.map(item => <div key={item.id} className="min-w-0 flex-1"><p className="text-[10px] text-[#222]/60">{item.label}</p><p className="mt-2 text-[30px] font-black leading-none tracking-[-0.04em]"><CountUp value={item.values[selectedIndex] ?? 0} /></p></div>)}
+                  <div className="min-w-0 flex-1"><p className="text-[10px] text-[#222]/60">{activeMetric.label}</p><p className="mt-2 text-[30px] font-black leading-none tracking-[-0.04em]"><CountUp value={activeMetric.values[selectedIndex] ?? 0} /></p></div>
                 </div>
               </div>
               <div className="mt-8 flex min-w-0 items-end gap-2 sm:gap-3 md:gap-5" aria-label="Γράφημα δραστηριότητας τελευταίων επτά ημερών">
@@ -3478,30 +3477,19 @@ function AnalyticsTab({ analytics }: { analytics: AnalyticsResponse }) {
                   <button
                     key={date}
                     type="button"
-                    aria-label={dayLabel(date) + " · " + chartSeries.map(item => item.label + ": " + (item.values[index] ?? 0)).join(", ")}
+                    aria-label={dayLabel(date) + " · " + activeMetric.label + ": " + (activeMetric.values[index] ?? 0)}
                     aria-pressed={selectedIndex === index}
                     onClick={() => setSelectedDate(date)}
                     className={"group flex min-w-0 flex-1 flex-col items-center justify-end rounded-[8px] " + focus}
                   >
-                    <div className="mb-3 flex w-full min-w-0 items-end justify-center gap-1">
-                      {chartSeries.map(item => (
-                        <span key={item.id} className="min-w-0 flex-1 text-center text-[10px] font-bold tabular-nums text-[#222]/40" title={item.label}>
-                          {item.values[index] ?? 0}
-                        </span>
-                      ))}
-                    </div>
-                    <div className="flex h-[210px] w-full min-w-0 items-end gap-1 overflow-hidden rounded-[8px] bg-[#F1F1EF]">
-                      {chartSeries.map(item => {
-                        const value = item.values[index] ?? 0;
-                        return (
-                          <div key={item.id} className="flex h-full min-w-0 flex-1 items-end overflow-hidden rounded-[8px]" title={item.label + ": " + value}>
-                            <div
-                              className="w-full rounded-[8px] transition-all duration-500 motion-reduce:transition-none"
-                              style={{height: (value === 0 ? 0 : value / maxDailyViews * 100) + "%", backgroundColor: item.color}}
-                            />
-                          </div>
-                        );
-                      })}
+                    <span className="mb-3 text-center text-[10px] font-bold tabular-nums text-[#222]/40">
+                      <CountUp value={activeMetric.values[index] ?? 0} />
+                    </span>
+                    <div className="flex h-[210px] w-full min-w-0 items-end overflow-hidden rounded-[8px] bg-[#F1F1EF]">
+                      <div
+                        className="w-full rounded-[8px] transition-all duration-500 motion-reduce:transition-none"
+                        style={{ height: ((activeMetric.values[index] ?? 0) / maxDailyViews * 100) + "%", backgroundColor: activeMetric.color }}
+                      />
                     </div>
                     <span className={"mt-4 rounded-[8px] px-1 py-2 text-[9px] font-bold uppercase " + (selectedIndex === index ? "bg-[#F6F6F4] text-[#DC2727]" : "text-[#222]/35 group-hover:text-[#222]")}>{dayLabel(date, true)}</span>
                   </button>
