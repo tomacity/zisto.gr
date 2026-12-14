@@ -1,3 +1,4 @@
+import HotelOrders from "./HotelOrders";
 import MenuManagement from "./MenuManagement";
 import { Pencil as TablePencil, Copy as TableCopy, Check as TableCheck, Eye as TableEye, EyeOff as TableEyeOff, Trash2 as TableTrash, X as TableClose, QrCode as TableQr } from "lucide-react";
 import { GlobalLoader } from "../ui/GlobalLoader";
@@ -6781,6 +6782,7 @@ function SettingsTab({
           menu: "Ψηφιακό μενού",
           nfc: "NFC κάρτες",
           appointments: "Ραντεβού",
+      orders: "Παραγγελίες",
         };
 
         return labels[module];
@@ -9433,6 +9435,7 @@ function DashboardTabPlaceholder({
       description:
         "Εδώ θα προστεθούν οι κάρτες, η κατάστασή τους και τα taps ανά κάρτα ή τοποθεσία.",
     },
+    orders: {eyebrow:"Hotel", title:"Παραγγελίες",description:"Room service"},
     appointments: {
       eyebrow: "Ραντεβού",
       title: "Ημερολόγιο ραντεβού",
@@ -9665,7 +9668,7 @@ type DashboardModule =
   | "reviews"
   | "menu"
   | "nfc"
-  | "appointments";
+  | "appointments" | "orders";
 
 type DashboardTab =
   | "overview"
@@ -9684,6 +9687,7 @@ const DASHBOARD_NAV_ITEMS: {
   { id: "menu", icon: "☰", label: "Μενού" },
   { id: "nfc", icon: "⌁", label: "NFC κάρτες" },
   { id: "appointments", icon: "◷", label: "Ραντεβού" },
+  { id: "orders", icon: "≡", label: "Παραγγελίες" },
 ];
 
 function DashboardPage({
@@ -10208,11 +10212,24 @@ function DashboardPage({
   const businessLocation =
     analytics?.business.location_name ?? "Zisto client";
 
-  const enabledModules: DashboardModule[] =
+  const [hotelId,setHotelId]=useState<string | null>(null)
+  const currentId=analytics?.business_id
+  useEffect(()=>{
+    if(!currentId)return
+    let live=true
+    supabase.rpc("hotel_demo",{p:{a:"check",business:currentId}}).then(({data})=>{
+      if(live)setHotelId(data===true?currentId:null)
+    })
+    return ()=>{live=false}
+  },[currentId])
+  const isHotel=!!currentId&&hotelId===currentId
+  const orderView=isHotel&&activeTab==="orders"
+  const baseModules: DashboardModule[] =
     analytics?.business.dashboard_modules?.length
       ? analytics.business.dashboard_modules
       : ["analytics", "reviews", "menu", "nfc"];
 
+  const enabledModules: DashboardModule[]=isHotel?[...baseModules,"orders"]:baseModules.filter(m=>m!=="orders");
   const visibleNavItems = DASHBOARD_NAV_ITEMS.filter(
     (item) =>
       item.system ||
@@ -10396,6 +10413,7 @@ function DashboardPage({
       menu: "Μενού",
       nfc: "NFC",
       appointments: "Ραντεβού",
+      orders: "Παραγγελίες",
     };
 
     return (
@@ -10865,7 +10883,7 @@ function DashboardPage({
     <main className="min-h-screen bg-[#F6F6F4] font-sans text-[#222]">
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-[280px] flex-col bg-[#222] p-6 text-white transition-transform duration-500 lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 flex w-[280px] flex-col bg-[#222] p-6 text-white transition-transform duration-500 ${orderView?"":"lg:translate-x-0"} ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -10993,12 +11011,12 @@ function DashboardPage({
           type="button"
           aria-label="Κλείσιμο overlay"
           onClick={() => setSidebarOpen(false)}
-          className="fixed inset-0 z-40 bg-black/35 backdrop-blur-sm lg:hidden"
+          className={`fixed inset-0 z-40 bg-black/35 backdrop-blur-sm ${orderView?"":"lg:hidden"}`}
         />
       )}
 
-      {/* Main content */}
-      <div className="min-h-screen lg:pl-[280px]">
+      {isHotel&&currentId&&<HotelOrders key={currentId} business={currentId} open={orderView} menu={()=>setSidebarOpen(true)} show={()=>{setActiveTab("orders");setSidebarOpen(false)}}/>}
+      {!orderView&&<div className="min-h-screen lg:pl-[280px]">
         <header className="sticky top-0 z-30 h-20 border-b border-black/5 bg-[#F6F6F4]/85 px-5 backdrop-blur-xl md:px-8 lg:px-10">
           <DashboardAppear
             delay={80}
@@ -11131,9 +11149,9 @@ function DashboardPage({
           </DashboardAppear>
           
     </div>
-   </div>
+   </div>}
       
-      {showTutorial && analytics && (
+      {!orderView && showTutorial && analytics && (
         <DashboardTutorial
           step={tutorialStep}
           onNext={async () => {

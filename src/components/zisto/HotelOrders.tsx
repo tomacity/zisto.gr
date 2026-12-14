@@ -60,7 +60,14 @@ export default function HotelOrders({business,open,menu,show}:{business:string,o
  const pending=active.filter(o=>o[station]===0)
  const delayed=(o:Ticket)=>now-Date.parse(o.changed)>60000&&(o.k===0||o.m===0)
  const escalation=reception&&active.some(delayed)
- const alarm=pending.length>0||escalation
+ const [unseen,setUnseen]=useState<string[]>([])
+ useEffect(()=>{
+  setUnseen(previous=>{
+   const live=previous.filter(key=>active.some(o=>o.id===key.slice(1)&&o[key[0] as Station]===0))
+   return [...new Set([...live,...pending.map(o=>station+o.id)])]
+  })
+ },[rows,station])
+ const alarm=pending.length>0||escalation||unseen.length>0
  useEffect(()=>{
   if(!alarm||!sound)return
   const play=()=>{if(audio.current)ring(audio.current)}
@@ -71,7 +78,7 @@ export default function HotelOrders({business,open,menu,show}:{business:string,o
   setBusy(true);setError("")
   try{
    const result=await rpc({a,id:o?.id,v:o?.v,room,...extra})
-   if(a==="stay")setUrl(location.origin+"/hotel.html#room="+room+"&code="+result)
+   if(a==="stay")setUrl("https://www.zisto.app/hotel.html#room="+room+"&code="+result)
    if(a==="checkout")setUrl("")
    if(a==="edit"||a==="phone")setDraft(null)
    await refresh()
@@ -102,7 +109,8 @@ export default function HotelOrders({business,open,menu,show}:{business:string,o
  {url&&<><a className="break-all underline" href={url} target="_blank" rel="noreferrer">{url}</a><button className={btn} onClick={()=>navigator.clipboard.writeText(url)}>Αντιγραφή</button></>}</details></>}
  </div>
  {error&&<p role="alert" className="text-red-600">{error}</p>}
- {alarm&&<button className="mb-5 flex w-full flex-wrap gap-3 rounded-xl bg-[#DC2727] p-4 text-left font-bold text-white" onClick={()=>setHistory(false)}><BellRing/>{escalation?"Καθυστέρηση άνω των 60″":"Νέα παραγγελία"} · {first?.room} · {first?.guest} · {first&&lines(first,station).join(", ")}</button>}
+ {!first&&unseen.length>0&&<button className={btn} onClick={()=>{setStation(unseen[0][0] as Station);setHistory(false)}}>Επιβεβαίωση · {stations[unseen[0][0] as Station]}</button>}
+ {first&&alarm&&<button className="mb-5 flex w-full flex-wrap gap-3 rounded-xl bg-[#DC2727] p-4 text-left font-bold text-white" onClick={()=>setHistory(false)}><BellRing/>{escalation?"Καθυστέρηση άνω των 60″":"Νέα παραγγελία"} · {first?.room} · {first?.guest} · {first&&lines(first,station).join(", ")}</button>}
  {draft&&<form key={draft.id} className="mb-6 grid max-w-lg gap-2 rounded-3xl bg-white p-5" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);send(draft.v?"edit":"phone",draft,{guest:f.get("guest"),room:f.get("room"),note:f.get("note"),cart:names.map(n=>Number(f.get(n)))})}}>
  <input name="room" required readOnly={!!draft.v} pattern="[0-9]{1,4}" defaultValue={draft.room} className={input}/><input name="guest" placeholder="Όνομα" required maxLength={60} defaultValue={draft.guest} className={input}/>
  {names.map((n,i)=><label key={n} className="flex justify-between">{n}<input className="w-20 rounded-lg bg-gray-100 p-1" name={n} type="number" min="0" max="10" defaultValue={draft.items?.[i]}/></label>)}
