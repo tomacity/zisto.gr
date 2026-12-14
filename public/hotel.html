@@ -12,17 +12,24 @@
 <details><summary>Επικοινωνία με Reception</summary><p>Από το τηλέφωνο του δωματίου καλέστε το 0. Η εξωτερική γραμμή δεν έχει οριστεί στο demo.</p></details>
 <footer>Δοκιμαστικό ξενοδοχείο · Powered by <b>Zisto</b></footer></main>
 <dialog id="cartBox"><header><b>Room service</b><button onclick="cartBox.close()">✕</button></header>
-<form id="order"><div id="lines"></div><input id="guest" placeholder="Ονοματεπώνυμο" required maxlength="60" pattern=".*\S.*"><textarea id="note" placeholder="Σχόλια παραγγελίας" maxlength="240"></textarea>
+<form id="order"><div id="stayBox" style="padding:14px;background:#f8f6f0;border-radius:14px"><b id="stayText">Σύνδεση δωματίου</b>
+<div id="entry"><p>Επικόλλησε τον προσωπικό σύνδεσμο που σου έδωσε η Reception. Το καλάθι σου θα διατηρηθεί.</p>
+<input id="stayLink" type="password" autocomplete="off" placeholder="Σύνδεσμος διαμονής" aria-label="Σύνδεσμος διαμονής">
+<button type="button" class="dark wide" id="connectRoom">Σύνδεση δωματίου</button></div>
+<button type="button" id="switchRoom" hidden>Αλλαγή</button></div><div id="lines"></div><input id="guest" placeholder="Ονοματεπώνυμο" required maxlength="60" pattern=".*\S.*"><textarea id="note" placeholder="Σχόλια παραγγελίας" maxlength="240"></textarea>
 <p id="msg"></p><button id="submitBtn" class="dark wide">Αποστολή</button></form></dialog>
 <script>
-const params=new URLSearchParams(location.hash.slice(1)),rm=params.get('room')||'203',code=params.get('code'),key='akra-'+rm+'-'+code
-room.textContent='ΔΩΜΑΤΙΟ '+rm
-let cart=new Map(),id=localStorage.getItem(key),pending=localStorage.getItem(key+'-pending'),menu=null,sending=false,loading=false
+const params=new URLSearchParams(location.hash.slice(1))
+let rm='',code='',key='',id=null,pending=null,menu=null,sending=false,loading=false
+let cart=new Map()
+for(const item of (params.get('basket')||'').split(',').slice(0,100)){
+ if(/^[a-zA-Z0-9_-]{1,100}$/.test(item))cart.set(item,Math.min(10,(cart.get(item)||0)+1))
+}
 const money=n=>(n/100).toLocaleString('el-GR',{style:'currency',currency:'EUR'})
 function totals(){
  const amount=(menu?.entries||[]).reduce((s,n)=>s+(cart.get(n.id)||0)*n.cents,0)
- submitBtn.textContent='Αποστολή · '+money(amount)
- submitBtn.disabled=!code||sending||!cart.size
+ submitBtn.textContent=(code?'Αποστολή · ':'Σύνδεση δωματίου · ' )+money(amount)
+ submitBtn.disabled=sending||!cart.size
 }
 function render(){
  lines.replaceChildren()
@@ -67,25 +74,57 @@ function openCart(){
  else render()
  totals();loadMenu()
 }
-if(!code){
- const info=document.createElement('p')
- info.textContent='Για παραγγελία άνοιξε τον προσωπικό σύνδεσμο δωματίου από τη Reception.'
- order.prepend(info)
- guest.hidden=note.hidden=true
+let generation=0
+function disconnectRoom(){
+ generation++;clearTimeout(timer);rm=code=key='';id=pending=null
+ room.textContent='ROOM SERVICE';tracking.hidden=true
+ stayText.textContent='Σύνδεση δωματίου'
+ entry.hidden=false;switchRoom.hidden=true;guest.hidden=note.hidden=true;guest.required=false
+ sessionStorage.removeItem('akra-stay');history.replaceState(null,'',location.pathname)
+ totals()
 }
+async function connect(value){
+ if(sending)return
+ const token=++generation
+ const fields=new URLSearchParams(value.trim().split('#').pop())
+ const number=fields.get('room'),secret=fields.get('code')
+ connectRoom.disabled=true
+ try{
+  if(!/^[0-9]{1,4}$/.test(number||'')||!/^([a-f0-9]{8}-([a-f0-9]{4}-){3}[a-f0-9]{12})$/i.test(secret||''))throw Error('invalid')
+  stayText.textContent='Έλεγχος διαμονής…'
+  const valid=await rpc({room_number:number,stay_code:secret},true)
+  if(token!==generation)return
+  if(valid!==true)throw Error('invalid')
+  rm=number;code=secret;key='akra-'+rm+'-'+code
+  id=localStorage.getItem(key);pending=localStorage.getItem(key+'-pending')
+  sessionStorage.setItem('akra-stay','room='+rm+'&code='+code)
+  history.replaceState(null,'',location.pathname+'#room='+rm+'&code='+code)
+  room.textContent='ΔΩΜΑΤΙΟ '+rm;stayText.textContent='Δωμάτιο '+rm+' ✓ '
+  entry.hidden=true;switchRoom.hidden=false;guest.hidden=note.hidden=false;guest.required=true
+  stayLink.value='';msg.textContent='';totals();track()
+ }catch(err){
+  if(token!==generation)return
+  disconnectRoom()
+  stayText.textContent=err.message==='invalid'?'Άκυρος ή ληγμένος σύνδεσμος. Ζήτησε νέο από τη Reception.':'Αδυναμία σύνδεσης. Δοκίμασε ξανά.'
+  stayLink.value=value
+ }finally{connectRoom.disabled=false}
+}
+connectRoom.onclick=()=>connect(stayLink.value)
+switchRoom.onclick=()=>{if(!sending){disconnectRoom();guest.value=note.value=''}}
+window.addEventListener('hashchange',()=>{if(!sending){const value=location.hash;disconnectRoom();if(value)connect(value)}})
 setInterval(()=>{if(cartBox.open)loadMenu()},5000)
-async function rpc(p){
- const res=await fetch('https://pdbdjiobvbxbjbqacpoy.supabase.co/rest/v1/rpc/hotel_demo',{method:'POST',headers:{apikey:'sb_publishable_E_-lm-SSI84SBst3uJ0B1Q_ZgjOohRO','Content-Type':'application/json'},body:JSON.stringify({p}),signal:AbortSignal.timeout(9000)})
+async function rpc(p,verify=false){
+ const res=await fetch('https://pdbdjiobvbxbjbqacpoy.supabase.co/rest/v1/rpc/'+(verify?'hotel_stay_valid':'hotel_demo'),{method:'POST',headers:{apikey:'sb_publishable_E_-lm-SSI84SBst3uJ0B1Q_ZgjOohRO','Content-Type':'application/json'},body:JSON.stringify(verify?p:{p}),signal:AbortSignal.timeout(9000)})
  const data=await res.json();if(!res.ok)throw Error(data.message);return data
 }
 order.onsubmit=async e=>{
- e.preventDefault();if(!code||sending||!menu||!cart.size)return;sending=true
+ e.preventDefault();if(!code){if(stayLink.value)connect(stayLink.value);else stayLink.focus();return}if(sending||!menu||!cart.size)return;sending=true
  submitBtn.disabled=true;msg.textContent='Αποστολή…'
  try{
  pending=pending||crypto.randomUUID();localStorage.setItem(key+'-pending',pending)
  id=await rpc({a:'submit',id:pending,code,room:rm,revision:menu.revision,cart:Array.from(cart,([id,qty])=>({id,qty})),guest:guest.value.trim(),note:note.value})
  localStorage.setItem(key,id);localStorage.removeItem(key+'-pending');pending=null;cart.clear();msg.textContent='';cartBox.close();track()
- }catch(err){msg.textContent=err.message==='menu_changed'?'Το μενού άλλαξε. Έλεγξε τις νέες τιμές.':err.message==='stay'?'Η διαμονή έληξε. Επικοινωνήστε με τη Reception.':'Δεν επιβεβαιώθηκε η αποστολή. Δοκιμάστε ξανά.'}finally{sending=false;totals();if(cartBox.open)loadMenu()}
+ }catch(err){if(err.message==='stay')disconnectRoom();msg.textContent=err.message==='menu_changed'?'Το μενού άλλαξε. Έλεγξε τις νέες τιμές.':err.message==='stay'?'Η διαμονή έληξε. Επικοινωνήστε με τη Reception.':'Δεν επιβεβαιώθηκε η αποστολή. Δοκιμάστε ξανά.'}finally{sending=false;totals();if(cartBox.open)loadMenu()}
 }
 let timer
 async function track(){
@@ -99,5 +138,8 @@ async function track(){
  }catch{tracking.textContent='Επανασύνδεση…'}
  timer=setTimeout(track,3500)
 }
-track()
+const initial=params.has('code')?location.hash:params.has('room')?'':sessionStorage.getItem('akra-stay')
+disconnectRoom()
+if(initial)connect(initial)
+if(cart.size)openCart()
 </script></html>
