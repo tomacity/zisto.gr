@@ -24,8 +24,102 @@ function ring(ctx:AudioContext){
   osc.connect(gain);gain.connect(ctx.destination);osc.start(t);osc.stop(t+.34)
  }
 }
-export default function HotelOrders({business,open,menu,show}:{business:string,open:boolean,menu:()=>void,show:()=>void}){
- const [station,setStation]=useState<Station>(()=>sections.find(s=>s===localStorage.getItem("desk:"+business))||"r")
+type DisplaySession={session:string,station:Station,label:string}
+type Terminal={id:string,label:string,station:Station,pending:boolean,online:boolean}
+type LogEntry={label:string,action:string,station:Station,happened:string,room?:string}
+type Fleet={canManage?:boolean,terminals?:Terminal[],actions?:LogEntry[],offline?:Station[]}
+const storageKey="zisto.display.session"
+const verbs:Record<string,string>={pair:"Σύνδεση",logout:"Έξοδος",disconnect:"Αποσύνδεση",seen:"Το είδα",ready:"Έτοιμο",edit:"Αλλαγή",deliver:"Παράδοση",cancel:"Ακύρωση",phone:"Τηλεφωνική",stay:"Νέα διαμονή",checkout:"Checkout"}
+async function displayCall(p:object){
+ const {data,error}=await supabase.rpc("hotel_demo",{p}).abortSignal(AbortSignal.timeout(8500))
+ if(error||!data)throw Error("offline")
+ return data
+}
+export function HotelDisplay(){
+ const [token,setToken]=useState(()=>localStorage.getItem(storageKey)||"")
+ const [session,setSession]=useState<DisplaySession|null>(null)
+ const [issue,setIssue]=useState(""),[busy,setBusy]=useState(false)
+ function reset(){
+  localStorage.removeItem(storageKey);setSession(null);setToken("");setIssue("Η συνεδρία έληξε. Χρειάζεται νέος κωδικός.")
+ }
+ useEffect(()=>{
+  if(!token)return
+  let live=true
+  async function pulse(){
+   try{
+    const x=await displayCall({a:"pulse",session:token})
+    if(!live)return
+    if(x.error)return reset()
+    setSession({station:x.station,label:x.label,session:token});setIssue("")
+   }catch{if(live)setIssue("Επανασύνδεση…")}
+  }
+  pulse();const timer=setInterval(pulse,15000)
+  window.addEventListener("online",pulse)
+  return ()=>{live=false;clearInterval(timer);window.removeEventListener("online",pulse)}
+ },[token])
+ if(session)return <HotelOrders business="" open menu={()=>{}} show={()=>{}} display={session} exit={reset}/>
+ return <main className="grid min-h-screen place-items-center bg-[#F6F6F4] p-5 text-[#222]">
+ <form className="grid w-full max-w-sm gap-5 rounded-3xl bg-white p-8 shadow-sm" onSubmit={async e=>{
+  e.preventDefault();if(busy||token)return
+  const pin=new FormData(e.currentTarget).get("pin")
+  setBusy(true)
+  try{
+   const x=await displayCall({a:"pair",pin})
+   if(x.error){setIssue(x.error==="limit"?"Πολλές προσπάθειες. Δοκίμασε σε 5 λεπτά.":"Άκυρος ή ληγμένος κωδικός.");return}
+   localStorage.setItem(storageKey,x.session);setToken(x.session);setIssue("")
+  }catch{setIssue("Η σύνδεση απέτυχε. Έλεγξε το δίκτυο.")}finally{setBusy(false)}
+ }}>
+ <b className="text-sm text-[#DC2727]">Zisto / Παραγγελίες</b>
+ <h1 className="text-2xl font-black">{token?"Σύνδεση…":"Σύνδεση συσκευής"}</h1>
+ {!token&&<><p className="text-sm">Πληκτρολόγησε τον εξαψήφιο κωδικό από τις Συσκευές του ιδιοκτήτη.</p>
+ <input name="pin" aria-label="Κωδικός σύνδεσης" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required maxLength={6} placeholder="000000" className={input+" text-center text-3xl tracking-[.25em]"}/>
+ <button className={btn} disabled={busy}>Σύνδεση</button></>}
+ {issue&&<p role="alert">{issue}</p>}</form></main>
+}
+function DisplayControls({display,logout}:{display:DisplaySession,logout:()=>void}){
+ const [awake,setAwake]=useState(false)
+ const [warning,setWarning]=useState("")
+ useEffect(()=>{
+  let lock:WakeLockSentinel|undefined,live=true
+  async function wake(){
+   if(document.visibilityState!=="visible"||!navigator.wakeLock||lock&&!lock.released)return
+   try{
+    const w=await navigator.wakeLock.request("screen")
+    if(!live){await w.release();return}
+    lock=w;setAwake(true);w.addEventListener("release",()=>{if(live)setAwake(false)})
+   }catch{setAwake(false)}
+  }
+  wake();document.addEventListener("visibilitychange",wake)
+  return ()=>{live=false;document.removeEventListener("visibilitychange",wake);lock?.release()}
+ },[])
+ return <div className="flex flex-wrap items-center gap-4 text-sm">
+ <strong className="text-xl">{stations[display.station]}</strong><span>{display.label}</span>
+ <span>{awake?"Οθόνη ενεργή":"Χωρίς προστασία αναστολής"}</span>
+ <button onClick={async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{setWarning("Δεν υποστηρίζεται πλήρης οθόνη")}}}>Πλήρης οθόνη</button>
+ <button onClick={()=>confirm("Έξοδος από τη συσκευή; Θα χρειαστεί νέος κωδικός.")&&logout()}>Έξοδος</button>{warning}</div>
+}
+function Devices({fleet,run}:{fleet:Fleet,run:(p:object)=>Promise<any>}){
+ const [pin,setPin]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState("")
+ useEffect(()=>{if(!pin)return;const t=setTimeout(()=>setPin(""),300000);return ()=>clearTimeout(t)},[pin])
+ async function perform(p:object){
+  setBusy(true);setError("")
+  try{const x=await run(p);setPin(x.pin||"")}catch{setError("Η ενέργεια δεν ολοκληρώθηκε.")}finally{setBusy(false)}
+ }
+ return <details className="w-full rounded-2xl bg-white p-4">
+ <summary className="cursor-pointer font-bold">Συσκευές · Ρυθμίσεις και δραστηριότητα</summary>
+ <p className="my-4">Άνοιξε το <a className="underline" href="https://www.zisto.app/?display" target="_blank" rel="noreferrer">www.zisto.app/?display</a> στη συσκευή προσωπικού. Χρησιμοποίησε ξεχωριστό προφίλ browser χωρίς σύνδεση ιδιοκτήτη. Η συνεδρία ισχύει για 30 ημέρες.</p>
+ <form className="flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);perform({a:"issue",label:f.get("label"),st:f.get("station")})}}>
+ <input required name="label" placeholder="Όνομα συσκευής" maxLength={50} className={input+" max-w-xs"}/>
+ <select name="station" aria-label="Τμήμα" className="rounded-xl border p-3">{sections.map(s=><option key={s} value={s}>{stations[s]}</option>)}</select>
+ <button disabled={busy} className={btn}>+ Προσθήκη συσκευής</button></form>
+ {pin&&<p className="my-4">Κωδικός μίας χρήσης για 5 λεπτά <strong className="text-xl tracking-widest">{pin}</strong></p>}{error}
+ {fleet.terminals?.map(t=><div key={t.id} className="flex flex-wrap items-center gap-4 border-b border-black/10 py-3"><strong>{t.label}</strong>{stations[t.station]} · {t.pending?"Αναμονή σύνδεσης":t.online?"Online":"Offline"}
+ <button className="ml-auto underline" disabled={busy} onClick={()=>confirm("Λήξη της τρέχουσας σύνδεσης για "+t.label+";")&&perform({a:"disconnect",target:t.id})}>{t.pending?"Ακύρωση κωδικού":"Αποσύνδεση"}</button></div>)}
+ <details className="mt-4"><summary className="cursor-pointer">Πρόσφατη δραστηριότητα</summary>
+ {fleet.actions?.map((e,i)=><p key={i} className="py-1">{new Date(e.happened).toLocaleString("el-GR")} · {e.label} · {stations[e.station]} · {verbs[e.action]||e.action} {e.room&&" · "+e.room}</p>)}</details></details>
+}
+export default function HotelOrders({business,open,menu,show,display,exit}:{display?:DisplaySession,exit?:()=>void,business:string,open:boolean,menu:()=>void,show:()=>void}){
+ const [station,setStation]=useState<Station>(()=>display?.station||sections.find(s=>s===localStorage.getItem("desk:"+business))||"r")
  const [catalog,setCatalog]=useState<FoodMenu>({revision:0,entries:[]})
  const [rows,setRows]=useState<Ticket[]>([]),[boss,setBoss]=useState(false),[online,setOnline]=useState<Station[]>([])
  const [error,setError]=useState(""),[connected,setConnected]=useState(false),[sound,setSound]=useState(false)
@@ -33,8 +127,10 @@ export default function HotelOrders({business,open,menu,show}:{business:string,o
  const [draft,setDraft]=useState<Partial<Ticket>|null>(null),[busy,setBusy]=useState(false)
  const [now,setNow]=useState(Date.now()),audio=useRef<AudioContext|null>(null),seq=useRef(0)
  const [device]=useState(()=>crypto.randomUUID())
+ const [fleet,setFleet]=useState<Fleet>({})
  const reception=station==="r"
  async function rpc(p:object){
+  if(display){const x=await displayCall({st:display.station,...p,session:display.session});if(x.error){exit?.();throw Error("expired")}return x}
   const {data,error}=await supabase.rpc("hotel_demo",{p:{business,st:station,...p}}).abortSignal(AbortSignal.timeout(8500))
   if(error)throw error
   return data
@@ -44,7 +140,7 @@ export default function HotelOrders({business,open,menu,show}:{business:string,o
   try{
    const data=await rpc({a:"list",device})
    if(n!==seq.current)return
-   setCatalog(data.menu);setConnected(true);setRows(data.rows||[]);setBoss(data.boss);setOnline(data.online||[])
+   setFleet(data);setCatalog(data.menu||{revision:0,entries:[]});setConnected(true);setRows(data.rows||[]);setBoss(data.boss);setOnline(data.online||[])
   }catch{if(n===seq.current)setConnected(false)}
  }
  useEffect(()=>{
@@ -73,6 +169,8 @@ export default function HotelOrders({business,open,menu,show}:{business:string,o
    return [...new Set([...live,...pending.map(o=>station+o.id)])]
   })
  },[rows,station])
+ const offlineKey=reception?fleet.offline?.join(""):""
+ useEffect(()=>{if(offlineKey&&sound&&audio.current)ring(audio.current)},[offlineKey,sound])
  const alarm=pending.length>0||escalation||unseen.length>0
  useEffect(()=>{
   if(!alarm||!sound)return
@@ -99,12 +197,15 @@ export default function HotelOrders({business,open,menu,show}:{business:string,o
  const visible=(history&&reception?rows.filter(o=>o.closed).reverse():active).filter(o=>reception||o[station]<2)
  return <div className="min-h-screen bg-[#F6F6F4] text-[#222]">
  <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b border-black/5 bg-white px-3 py-4 md:px-8">
+ {display?<DisplayControls display={display} logout={async()=>{try{await rpc({a:"logout"});exit?.()}catch{setError("Αποτυχία αποσύνδεσης. Δοκίμασε ξανά.")}}}/>:<>
  <button onClick={menu} aria-label="Μενού" className="p-2"><Menu/></button>
- <nav className="flex rounded-2xl bg-[#F6F6F4] p-1">{sections.map(s=><button key={s} onClick={()=>{localStorage.setItem("desk:"+business,s);setStation(s);setHistory(false);setDraft(null);setUrl("")}} className={"rounded-xl px-3 py-2 text-sm font-bold "+(s===station?"bg-[#222] text-white":"")}>{stations[s]} {active.filter(o=>o[s]===0).length||""}</button>)}</nav>
+ <nav className="flex rounded-2xl bg-[#F6F6F4] p-1">{sections.map(s=><button key={s} onClick={()=>{localStorage.setItem("desk:"+business,s);setStation(s);setHistory(false);setDraft(null);setUrl("")}} className={"rounded-xl px-3 py-2 text-sm font-bold "+(s===station?"bg-[#222] text-white":"")}>{stations[s]} {active.filter(o=>o[s]===0).length||""}</button>)}</nav></>}
  <button onClick={enable} className="flex items-center gap-2 p-2 text-sm"><Volume2 size={18}/>{sound?"Δοκιμή ήχου":"Ενεργοποίηση ήχου"}</button></header>
  <main className="mx-auto max-w-[1640px] p-4 md:p-8">
  <div className="mb-5 flex flex-wrap items-center gap-4 text-sm">
  <b className={connected?"text-emerald-700":"text-red-600"}>{connected?"● Συνδεδεμένο":"Επανασύνδεση…"}</b>
+ {!display&&fleet.canManage&&<Devices fleet={fleet} run={async p=>{const x=await rpc(p);await refresh();return x}}/>}
+ {reception&&!!fleet.offline?.length&&<p role="alert" className="w-full rounded-xl bg-red-50 p-4 font-bold text-red-700">Χάθηκε η σύνδεση · {fleet.offline.map(s=>stations[s]).join(", ")}</p>}
  {reception&&sections.map(s=><span key={s}>{stations[s]} {online.includes(s)?"● online":"○ εκτός"}</span>)}
  {reception&&<button className={btn} onClick={()=>setHistory(!history)}>{history?"Ενεργές":"Ιστορικό 7 ημερών"}</button>}
  {reception&&boss&&<><button className={btn} onClick={()=>setDraft({room,id:crypto.randomUUID(),items:[]})}>+ Τηλεφωνική</button>
