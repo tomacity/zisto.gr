@@ -1,0 +1,54 @@
+<!doctype html><html lang="el"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ákra Suites · Σύρος</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f8f6f0;color:#163f46;font:16px/1.5 system-ui}main{max-width:560px;margin:auto;padding:20px}button,input,textarea,select,a{font:inherit;color:inherit;border:0;border-radius:14px;padding:13px;background:white}button,a{cursor:pointer;font-weight:600;text-decoration:none}button:hover,a:hover{filter:brightness(.94)}button:disabled{opacity:.5}input,textarea{width:100%;margin:5px 0;border:1px solid #0002}h1,h2,p{margin:8px 0}h1{font:46px Georgia}small{font-size:13px;letter-spacing:.04em}header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:8px}header{margin-bottom:20px}section,article,details{background:white;border-radius:22px;padding:20px;margin:12px 0}summary{cursor:pointer;font-weight:600}.dark{background:#163f46;color:white}.wide{width:100%;margin:10px 0}.row{padding:10px 0;border-bottom:1px solid #0001}.row button{background:#00000008;padding:8px 15px}.grow{flex:1}.hero{background:#e8e4d7;padding:0;overflow:hidden}.hero div{padding:18px 22px}.hero svg{display:block;width:100%}dialog{border:none;border-radius:24px;width:min(96%,480px);color:inherit}dialog::backdrop{background:#10232b80}#msg{color:#b82828;font-weight:600}output{display:block}footer{text-align:center;font-size:12px;margin:20px}strong{display:block;font-size:21px}#tracking{white-space:pre-line}
+</style>
+<main><header><b style="font:28px Georgia">Ákra <i>Suites</i></b><small>ΣΥΡΟΣ · DEMO</small></header>
+<section class="hero"><div><small id="room"></small><h1>Καλώς ήρθατε</h1></div>
+<svg viewBox="0 0 480 154" aria-hidden="true"><circle cx="330" cy="51" r="41" fill="#e99f64"/><path fill="#639d9c" d="M0 72H480V154H0z"/><path fill="#37727a" d="M0 82Q120 28 198 66L260 83H0M374 78L466 47L480 55V78"/><path stroke="#eee5cd" stroke-width="2" d="M297 84h62m-87 10h110m-77 11h34m-58 8h85"/><path fill="#fffdf4" d="M0 154V29H72V154M72 154V62a43 43 0 0 1 86 0v92M158 154V95H222V154M390 154v-28h29V99h29V72h32v82"/><path fill="#16424c" d="M96 154v-52a19 19 0 0 1 38 0v52M17 57h22v35H17"/></svg></section>
+<button class="dark wide row" style="padding:20px" onclick="openCart()">Room service <span>Μενού ↗</span></button>
+<article id="tracking" hidden></article>
+<details><summary>Πρωινό & διαμονή</summary><p>Πρωινό στην αυλή 08:00 – 11:00<br>Check-in 15:00 · Check-out 11:00</p></details>
+<details><summary>Wi-Fi</summary><p>Akra Guest · akra-demo</p></details>
+<details><summary>Επικοινωνία με Reception</summary><p>Από το τηλέφωνο του δωματίου καλέστε το 0. Η εξωτερική γραμμή δεν έχει οριστεί στο demo.</p></details>
+<footer>Δοκιμαστικό ξενοδοχείο · Powered by <b>Zisto</b></footer></main>
+<dialog id="cartBox"><header><b>Room service</b><button onclick="cartBox.close()">✕</button></header>
+<form id="order"><div id="lines"></div><input id="guest" placeholder="Ονοματεπώνυμο" required maxlength="60" pattern=".*\S.*"><textarea id="note" placeholder="Σχόλια παραγγελίας" maxlength="240"></textarea>
+<p id="msg"></p><button id="submitBtn" class="dark wide">Αποστολή</button></form></dialog>
+<script>
+const names=['Club sandwich','Σαλάτα Καίσαρα','Τοστ αβοκάντο','Cappuccino','Λεμονάδα','Νερό'],prices=[12,10,9,4,5,3],params=new URLSearchParams(location.hash.slice(1)),rm=params.get('room')||'203',code=params.get('code'),key='akra-'+rm+'-'+code
+room.textContent='ΔΩΜΑΤΙΟ '+rm
+let cart=[0,0,0,0,0,0],id=localStorage.getItem(key),pending=localStorage.getItem(key+'-pending')
+function render(){
+ lines.innerHTML=names.map((n,i)=>(i===0?'<b>Κουζίνα</b>':i===3?'<br><b>Μπαρ</b>':'')+'<div class="row"><div class="grow">'+n+'<br><small>'+prices[i]+' €</small></div><button type="button" onclick="change('+i+',-1)">−</button>'+cart[i]+'<button type="button" onclick="change('+i+',1)">+</button></div>').join('')
+ submitBtn.textContent='Αποστολή · '+cart.reduce((s,q,i)=>s+q*prices[i],0)+' €'
+ submitBtn.disabled=!cart.some(Boolean)
+}
+function change(i,d){cart[i]=Math.max(0,Math.min(10,cart[i]+d));render()}
+function openCart(){render();cartBox.showModal();if(!code)msg.textContent='Για υποβολή ανοίξτε τον σύνδεσμο διαμονής από τη Reception.'}
+async function rpc(p){
+ const res=await fetch('https://pdbdjiobvbxbjbqacpoy.supabase.co/rest/v1/rpc/hotel_demo',{method:'POST',headers:{apikey:'sb_publishable_E_-lm-SSI84SBst3uJ0B1Q_ZgjOohRO','Content-Type':'application/json'},body:JSON.stringify({p}),signal:AbortSignal.timeout(9000)})
+ const data=await res.json();if(!res.ok)throw Error(data.message);return data
+}
+order.onsubmit=async e=>{
+ e.preventDefault();if(!code)return
+ submitBtn.disabled=true;msg.textContent='Αποστολή…'
+ try{
+ pending=pending||crypto.randomUUID();localStorage.setItem(key+'-pending',pending)
+ id=await rpc({a:'submit',id:pending,code,room:rm,cart,guest:guest.value.trim(),note:note.value})
+ localStorage.setItem(key,id);localStorage.removeItem(key+'-pending');pending=null;cart.fill(0);msg.textContent='';cartBox.close();track()
+ }catch(err){msg.textContent=err.message==='stay'?'Η διαμονή έληξε. Επικοινωνήστε με τη Reception.':'Δεν επιβεβαιώθηκε η αποστολή. Δοκιμάστε ξανά.'}finally{submitBtn.disabled=false}
+}
+let timer
+async function track(){
+ clearTimeout(timer);if(!id)return
+ const prev=id;tracking.hidden=false
+ try{
+ const x=await rpc({a:'track',id});if(prev!==id)return
+ const status=x.closed==='cancelled'?'Ακυρώθηκε':x.closed?'Παραδόθηκε':x.k===2&&x.m===2?'Έτοιμη για παράδοση':x.k===1||x.m===1?'Προβλήθηκε και ετοιμάζεται':x.r?'Προβλήθηκε από τη Reception':'Αναμονή επιβεβαίωσης'
+ tracking.textContent='Τελευταία παραγγελία · '+x.total+' €\n'+status
+ if(x.closed)return
+ }catch{tracking.textContent='Επανασύνδεση…'}
+ timer=setTimeout(track,3500)
+}
+track()
+</script></html>
