@@ -107,7 +107,7 @@ function Devices({fleet,run}:{fleet:Fleet,run:(p:object)=>Promise<any>}){
  }
  return <details className="w-full rounded-2xl bg-white p-4">
  <summary className="cursor-pointer font-bold">Συσκευές · Ρυθμίσεις και δραστηριότητα</summary>
- <p className="my-4">Άνοιξε το <a className="underline" href="https://www.zisto.app/?display" target="_blank" rel="noreferrer">www.zisto.app/?display</a> στη συσκευή προσωπικού. Χρησιμοποίησε ξεχωριστό προφίλ browser χωρίς σύνδεση ιδιοκτήτη. Η συνεδρία ισχύει για 30 ημέρες.</p>
+ <p className="my-4">Άνοιξε το <a className="underline" href="https://display.zisto.app" target="_blank" rel="noreferrer">display.zisto.app</a> στη συσκευή προσωπικού. Χρησιμοποίησε ξεχωριστό προφίλ browser χωρίς σύνδεση ιδιοκτήτη. Η συνεδρία ισχύει για 30 ημέρες.</p>
  <form className="flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);perform({a:"issue",label:f.get("label"),st:f.get("station")})}}>
  <input required name="label" placeholder="Όνομα συσκευής" maxLength={50} className={input+" max-w-xs"}/>
  <select name="station" aria-label="Τμήμα" className="rounded-xl border p-3">{sections.map(s=><option key={s} value={s}>{stations[s]}</option>)}</select>
