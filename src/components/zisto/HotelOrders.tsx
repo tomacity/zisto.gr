@@ -6,11 +6,16 @@ const stations={k:"Κουζίνα",m:"Μπαρ",r:"Reception"}
 type Station=keyof typeof stations
 const sections=Object.keys(stations) as Station[]
 const names=["Club sandwich","Σαλάτα Καίσαρα","Τοστ αβοκάντο","Cappuccino","Λεμονάδα","Νερό"]
-type Ticket={id:string,guest:string,room:string,note:string,items:number[],created:string,changed:string,closed:string,v:number,total:number,k:number,m:number,r:number}
+type Item={id:string,name:string,cents:number,station:"k"|"m",qty:number}
+type FoodMenu={revision:number,entries:Item[]}
+type Ticket={id:string,guest:string,room:string,note:string,items:(number|Item)[],created:string,changed:string,closed:string,v:number,total:number,k:number,m:number,r:number}
 const btn="rounded-xl bg-[#222] px-4 py-3 text-sm font-bold text-white disabled:opacity-40"
 const input="w-full rounded-xl border border-black/15 bg-white p-3"
 function lines(o:Ticket,s:Station){
- return o.items.map((q,i)=>q&&(s==="r"||s===(i<3?"k":"m"))?q+" × "+names[i]:null).filter(Boolean)
+ return snapshot(o).filter(x=>s==="r"||x.station===s).map(x=>x.qty+" × "+x.name)
+}
+function snapshot(o:Partial<Ticket>):Item[]{
+ return (o.items||[]).flatMap<Item>((q,i)=>typeof q==="number"?q?[{qty:q,name:names[i],id:"v"+i,cents:0,station:i<3?"k":"m"}]:[]:[q])
 }
 function ring(ctx:AudioContext){
  for(const [i,hz] of [784,988,1175].entries()){
@@ -21,6 +26,7 @@ function ring(ctx:AudioContext){
 }
 export default function HotelOrders({business,open,menu,show}:{business:string,open:boolean,menu:()=>void,show:()=>void}){
  const [station,setStation]=useState<Station>(()=>sections.find(s=>s===localStorage.getItem("desk:"+business))||"r")
+ const [catalog,setCatalog]=useState<FoodMenu>({revision:0,entries:[]})
  const [rows,setRows]=useState<Ticket[]>([]),[boss,setBoss]=useState(false),[online,setOnline]=useState<Station[]>([])
  const [error,setError]=useState(""),[connected,setConnected]=useState(false),[sound,setSound]=useState(false)
  const [history,setHistory]=useState(false),[room,setRoom]=useState("203"),[url,setUrl]=useState("")
@@ -38,7 +44,7 @@ export default function HotelOrders({business,open,menu,show}:{business:string,o
   try{
    const data=await rpc({a:"list",device})
    if(n!==seq.current)return
-   setConnected(true);setRows(data.rows||[]);setBoss(data.boss);setOnline(data.online||[])
+   setCatalog(data.menu);setConnected(true);setRows(data.rows||[]);setBoss(data.boss);setOnline(data.online||[])
   }catch{if(n===seq.current)setConnected(false)}
  }
  useEffect(()=>{
@@ -101,7 +107,7 @@ export default function HotelOrders({business,open,menu,show}:{business:string,o
  <b className={connected?"text-emerald-700":"text-red-600"}>{connected?"● Συνδεδεμένο":"Επανασύνδεση…"}</b>
  {reception&&sections.map(s=><span key={s}>{stations[s]} {online.includes(s)?"● online":"○ εκτός"}</span>)}
  {reception&&<button className={btn} onClick={()=>setHistory(!history)}>{history?"Ενεργές":"Ιστορικό 7 ημερών"}</button>}
- {reception&&boss&&<><button className={btn} onClick={()=>setDraft({room,id:crypto.randomUUID(),items:Array(6).fill(0)})}>+ Τηλεφωνική</button>
+ {reception&&boss&&<><button className={btn} onClick={()=>setDraft({room,id:crypto.randomUUID(),items:[]})}>+ Τηλεφωνική</button>
  <details className="w-full"><summary className="cursor-pointer font-bold">Δωμάτια · σύνδεσμος διαμονής</summary>
  <div className="my-3 flex flex-wrap gap-2"><input aria-label="Δωμάτιο" className="w-24 rounded-xl bg-white p-3" value={room} onChange={e=>{setRoom(e.target.value.replace(/\D/g,"").slice(0,4));setUrl("")}}/>
  <button className={btn} disabled={busy||!room} onClick={()=>confirm("Αντικατάσταση συνδέσμου για το "+room+";")&&send("stay")}>Νέος σύνδεσμος 24 ωρών</button>
@@ -111,9 +117,10 @@ export default function HotelOrders({business,open,menu,show}:{business:string,o
  {error&&<p role="alert" className="text-red-600">{error}</p>}
  {!first&&unseen.length>0&&<button className={btn} onClick={()=>{setStation(unseen[0][0] as Station);setHistory(false)}}>Επιβεβαίωση · {stations[unseen[0][0] as Station]}</button>}
  {first&&alarm&&<button className="mb-5 flex w-full flex-wrap gap-3 rounded-xl bg-[#DC2727] p-4 text-left font-bold text-white" onClick={()=>setHistory(false)}><BellRing/>{escalation?"Καθυστέρηση άνω των 60″":"Νέα παραγγελία"} · {first?.room} · {first?.guest} · {first&&lines(first,station).join(", ")}</button>}
- {draft&&<form key={draft.id} className="mb-6 grid max-w-lg gap-2 rounded-3xl bg-white p-5" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);send(draft.v?"edit":"phone",draft,{guest:f.get("guest"),room:f.get("room"),note:f.get("note"),cart:names.map(n=>Number(f.get(n)))})}}>
+ {draft&&<form key={draft.id} className="mb-6 grid max-w-lg gap-2 rounded-3xl bg-white p-5" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);send(draft.v?"edit":"phone",draft,{guest:f.get("guest"),room:f.get("room"),note:f.get("note"),revision:catalog.revision,cart:catalog.entries.map(n=>({id:n.id,qty:Number(f.get(n.id))})).filter(n=>n.qty>0)})}}>
  <input name="room" required readOnly={!!draft.v} pattern="[0-9]{1,4}" defaultValue={draft.room} className={input}/><input name="guest" placeholder="Όνομα" required maxLength={60} defaultValue={draft.guest} className={input}/>
- {names.map((n,i)=><label key={n} className="flex justify-between">{n}<input className="w-20 rounded-lg bg-gray-100 p-1" name={n} type="number" min="0" max="10" defaultValue={draft.items?.[i]}/></label>)}
+ {snapshot(draft).some(x=>!catalog.entries.some(e=>e.id===x.id))&&<p>Προϊόντα εκτός μενού θα αφαιρεθούν με την αποθήκευση.</p>}
+ {catalog.entries.map(n=><label key={n.id} className="flex justify-between">{n.name} · {(n.cents/100).toFixed(2)} €<input className="w-20 rounded-lg bg-gray-100 p-1" name={n.id} type="number" min="0" max="10" defaultValue={snapshot(draft).find(x=>x.id===n.id)?.qty||0}/></label>)}
  <input className={input} name="note" maxLength={240} placeholder="Σχόλια" defaultValue={draft.note}/><button className={btn} disabled={busy}>{draft.v?"Αποθήκευση και νέα ειδοποίηση":"Καταχώριση"}</button><button type="button" onClick={()=>setDraft(null)}>Κλείσιμο</button></form>}
  {!visible.length&&<p className="py-24 text-center text-xl text-black/50">{history?"Κενό ιστορικό":"Δεν υπάρχουν εκκρεμείς παραγγελίες"}</p>}
  <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">{visible.map(o=>{
