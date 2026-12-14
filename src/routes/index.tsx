@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { HotelDisplay } from "@/components/zisto/HotelOrders";
 import { ZistoSite } from "@/components/zisto/Site";
 
 export const Route = createFileRoute("/")({
@@ -24,5 +25,6 @@ export const Route = createFileRoute("/")({
 });
 
 function Index() {
+  if (typeof window !== "undefined" && (window.location.hostname === "display.zisto.app" || window.location.search === "?display")) return <HotelDisplay />;
   return <ZistoSite />;
 }
