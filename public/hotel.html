@@ -15,28 +15,77 @@
 <form id="order"><div id="lines"></div><input id="guest" placeholder="Ονοματεπώνυμο" required maxlength="60" pattern=".*\S.*"><textarea id="note" placeholder="Σχόλια παραγγελίας" maxlength="240"></textarea>
 <p id="msg"></p><button id="submitBtn" class="dark wide">Αποστολή</button></form></dialog>
 <script>
-const names=['Club sandwich','Σαλάτα Καίσαρα','Τοστ αβοκάντο','Cappuccino','Λεμονάδα','Νερό'],prices=[12,10,9,4,5,3],params=new URLSearchParams(location.hash.slice(1)),rm=params.get('room')||'203',code=params.get('code'),key='akra-'+rm+'-'+code
+const params=new URLSearchParams(location.hash.slice(1)),rm=params.get('room')||'203',code=params.get('code'),key='akra-'+rm+'-'+code
 room.textContent='ΔΩΜΑΤΙΟ '+rm
-let cart=[0,0,0,0,0,0],id=localStorage.getItem(key),pending=localStorage.getItem(key+'-pending')
-function render(){
- lines.innerHTML=names.map((n,i)=>(i===0?'<b>Κουζίνα</b>':i===3?'<br><b>Μπαρ</b>':'')+'<div class="row"><div class="grow">'+n+'<br><small>'+prices[i]+' €</small></div><button type="button" onclick="change('+i+',-1)">−</button>'+cart[i]+'<button type="button" onclick="change('+i+',1)">+</button></div>').join('')
- submitBtn.textContent='Αποστολή · '+cart.reduce((s,q,i)=>s+q*prices[i],0)+' €'
- submitBtn.disabled=!cart.some(Boolean)
+let cart=new Map(),id=localStorage.getItem(key),pending=localStorage.getItem(key+'-pending'),menu=null,sending=false,loading=false
+const money=n=>(n/100).toLocaleString('el-GR',{style:'currency',currency:'EUR'})
+function totals(){
+ const amount=(menu?.entries||[]).reduce((s,n)=>s+(cart.get(n.id)||0)*n.cents,0)
+ submitBtn.textContent='Αποστολή · '+money(amount)
+ submitBtn.disabled=!code||sending||!cart.size
 }
-function change(i,d){cart[i]=Math.max(0,Math.min(10,cart[i]+d));render()}
-function openCart(){render();cartBox.showModal();if(!code)msg.textContent='Για υποβολή ανοίξτε τον σύνδεσμο διαμονής από τη Reception.'}
+function render(){
+ lines.replaceChildren()
+ let group=''
+ for(const n of menu.entries){
+  if(group!==n.category){group=n.category;const heading=document.createElement('h3');heading.textContent=group;lines.append(heading)}
+  const row=document.createElement('div')
+  row.className='row'
+  row.innerHTML='<div class="grow" style="min-width:0;overflow-wrap:anywhere"><b></b><div style="font-size:13px"></div><small></small></div><button type="button">−</button><span></span><button type="button">+</button>'
+  row.querySelector('b').textContent=n.name
+  row.querySelector('.grow div').textContent=n.description
+  row.querySelector('small').textContent=money(n.cents)
+  const count=row.querySelector('span')
+  count.textContent=cart.get(n.id)||0
+  row.querySelectorAll('button').forEach((btn,i)=>btn.onclick=()=>{
+   if(sending)return
+   const q=Math.max(0,Math.min(10,(cart.get(n.id)||0)+(i?1:-1)))
+   if(q)cart.set(n.id,q);else cart.delete(n.id)
+   count.textContent=q;totals()
+  })
+  lines.append(row)
+ }
+ if(!menu.entries.length)lines.textContent='Δεν υπάρχουν διαθέσιμα προϊόντα.'
+ totals()
+}
+async function loadMenu(){
+ if(loading||sending)return
+ loading=true
+ try{
+  const fresh=await rpc({a:'menu'})
+  if(fresh.revision!==menu?.revision){
+   for(const k of cart.keys())if(!fresh.entries.some(n=>n.id===k))cart.delete(k)
+   msg.textContent=menu?'Το μενού ενημερώθηκε. Έλεγξε το καλάθι σου.':''
+   menu=fresh;render()
+  }else if(msg.textContent.startsWith('Επανασύνδεση')){msg.textContent='';totals()}
+ }catch{msg.textContent='Επανασύνδεση με τον κατάλογο…';submitBtn.disabled=true}
+ finally{loading=false}
+}
+function openCart(){
+ cartBox.showModal()
+ if(!menu)lines.textContent='Φόρτωση μενού…'
+ else render()
+ totals();loadMenu()
+}
+if(!code){
+ const info=document.createElement('p')
+ info.textContent='Για παραγγελία άνοιξε τον προσωπικό σύνδεσμο δωματίου από τη Reception.'
+ order.prepend(info)
+ guest.hidden=note.hidden=true
+}
+setInterval(()=>{if(cartBox.open)loadMenu()},5000)
 async function rpc(p){
  const res=await fetch('https://pdbdjiobvbxbjbqacpoy.supabase.co/rest/v1/rpc/hotel_demo',{method:'POST',headers:{apikey:'sb_publishable_E_-lm-SSI84SBst3uJ0B1Q_ZgjOohRO','Content-Type':'application/json'},body:JSON.stringify({p}),signal:AbortSignal.timeout(9000)})
  const data=await res.json();if(!res.ok)throw Error(data.message);return data
 }
 order.onsubmit=async e=>{
- e.preventDefault();if(!code)return
+ e.preventDefault();if(!code||sending||!menu||!cart.size)return;sending=true
  submitBtn.disabled=true;msg.textContent='Αποστολή…'
  try{
  pending=pending||crypto.randomUUID();localStorage.setItem(key+'-pending',pending)
- id=await rpc({a:'submit',id:pending,code,room:rm,cart,guest:guest.value.trim(),note:note.value})
- localStorage.setItem(key,id);localStorage.removeItem(key+'-pending');pending=null;cart.fill(0);msg.textContent='';cartBox.close();track()
- }catch(err){msg.textContent=err.message==='stay'?'Η διαμονή έληξε. Επικοινωνήστε με τη Reception.':'Δεν επιβεβαιώθηκε η αποστολή. Δοκιμάστε ξανά.'}finally{submitBtn.disabled=false}
+ id=await rpc({a:'submit',id:pending,code,room:rm,revision:menu.revision,cart:Array.from(cart,([id,qty])=>({id,qty})),guest:guest.value.trim(),note:note.value})
+ localStorage.setItem(key,id);localStorage.removeItem(key+'-pending');pending=null;cart.clear();msg.textContent='';cartBox.close();track()
+ }catch(err){msg.textContent=err.message==='menu_changed'?'Το μενού άλλαξε. Έλεγξε τις νέες τιμές.':err.message==='stay'?'Η διαμονή έληξε. Επικοινωνήστε με τη Reception.':'Δεν επιβεβαιώθηκε η αποστολή. Δοκιμάστε ξανά.'}finally{sending=false;totals();if(cartBox.open)loadMenu()}
 }
 let timer
 async function track(){
@@ -45,7 +94,7 @@ async function track(){
  try{
  const x=await rpc({a:'track',id});if(prev!==id)return
  const status=x.closed==='cancelled'?'Ακυρώθηκε':x.closed?'Παραδόθηκε':x.k===2&&x.m===2?'Έτοιμη για παράδοση':x.k===1||x.m===1?'Προβλήθηκε και ετοιμάζεται':x.r?'Προβλήθηκε από τη Reception':'Αναμονή επιβεβαίωσης'
- tracking.textContent='Τελευταία παραγγελία · '+x.total+' €\n'+status
+ tracking.textContent='Τελευταία παραγγελία · '+money(Math.round(x.total*100))+'\n'+status
  if(x.closed)return
  }catch{tracking.textContent='Επανασύνδεση…'}
  timer=setTimeout(track,3500)
