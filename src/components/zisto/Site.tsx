@@ -11059,7 +11059,7 @@ function DashboardPage({
                   aria-expanded={reservationsExpanded}
                   aria-controls="dashboard-reservations-subnav"
                   onClick={() => setReservationsExpanded((open) => !open)}
-                  className={`flex w-full items-center gap-4 rounded-[12px] px-4 py-3.5 text-left text-[12px] font-bold transition-colors ${activeTab === "reservation_stats" || activeTab === "reservation_calendar" || activeTab === "business_center" ? "bg-[#DC2727] text-white" : "text-white/50 hover:bg-white/[0.06] hover:text-white"}`}
+                  className={`flex w-full items-center gap-4 rounded-[12px] px-4 py-3.5 text-left text-[12px] font-bold transition-colors ${activeTab === "reservation_stats" || activeTab === "reservation_calendar" ? "bg-[#DC2727] text-white" : "text-white/50 hover:bg-white/[0.06] hover:text-white"}`}
                 >
                   <span className="w-4 text-center">◷</span>
                   <span className="flex-1">Κρατήσεις</span>
@@ -11070,7 +11070,6 @@ function DashboardPage({
                     {([
                       { id: "reservation_stats", label: "Στατιστικά" },
                       { id: "reservation_calendar", label: "Ημερολόγιο" },
-                      { id: "business_center", label: "Ρυθμίσεις" },
                     ] as const).map((sub) => (
                       <button
                         type="button"
