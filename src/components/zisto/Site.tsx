@@ -9442,6 +9442,24 @@ function DashboardTabPlaceholder({
       description:
         "Το booking module του Zisto θα συγκεντρώνει διαθεσιμότητα, ραντεβού, πελάτες και υπενθυμίσεις σε ένα live ημερολόγιο.",
     },
+    table_map: {
+      eyebrow: "Τραπέζια",
+      title: "Κάτοψη τραπεζιών",
+      description:
+        "Η κάτοψη θα συνδεθεί με τα πραγματικά τραπέζια της επιχείρησης σε επόμενο βήμα.",
+    },
+    reservation_stats: {
+      eyebrow: "Κρατήσεις",
+      title: "Στατιστικά κρατήσεων",
+      description:
+        "Τα στατιστικά θα εμφανιστούν όταν συνδεθεί το ημερολόγιο με πραγματικά δεδομένα κρατήσεων.",
+    },
+    reservation_calendar: {
+      eyebrow: "Κρατήσεις",
+      title: "Ημερολόγιο",
+      description:
+        "Η εβδομαδιαία προβολή θα συνδεθεί με τις πραγματικές κρατήσεις πριν χρησιμοποιηθεί λειτουργικά.",
+    },
     business_center: {
       eyebrow: "Business Center",
       title: "Ρυθμίσεις επιχείρησης",
@@ -9674,7 +9692,10 @@ type DashboardTab =
   | "overview"
   | DashboardModule
   | "business_center"
-  | "menu_management";
+  | "menu_management"
+  | "table_map"
+  | "reservation_stats"
+  | "reservation_calendar";
 
 const DASHBOARD_NAV_ITEMS: {
   id: DashboardTab;
@@ -9701,6 +9722,8 @@ function DashboardPage({
   const [cardsError, setCardsError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [menuExpanded,setMenuExpanded] = useState(false);
+  const [tablesExpanded, setTablesExpanded] = useState(false);
+  const [reservationsExpanded, setReservationsExpanded] = useState(false);
   const [activeTab, setActiveTab] =
     useState<DashboardTab>(() => {
       if (typeof window === "undefined") {
@@ -10208,6 +10231,8 @@ function DashboardPage({
 
   const businessName =
     analytics?.business.name ?? "Η επιχείρησή σου";
+  const isFortyTalesFox =
+    businessName.trim().toLowerCase().includes("40 tales fox");
 
   const businessLocation =
     analytics?.business.location_name ?? "Zisto client";
@@ -10232,10 +10257,12 @@ function DashboardPage({
   const enabledModules: DashboardModule[]=isHotel?[...baseModules,"orders"]:baseModules.filter(m=>m!=="orders");
   const visibleNavItems = DASHBOARD_NAV_ITEMS.filter(
     (item) =>
-      item.system ||
-      enabledModules.includes(
-        item.id as DashboardModule,
-      ),
+      (!isFortyTalesFox ||
+        (item.id !== "nfc" && item.id !== "appointments")) &&
+      (item.system ||
+        enabledModules.includes(
+          item.id as DashboardModule,
+        )),
   );
 
   useEffect(() => {
@@ -10243,8 +10270,15 @@ function DashboardPage({
       return;
     }
 
+    const customFortyTalesTab =
+      isFortyTalesFox &&
+      (activeTab === "table_map" ||
+        activeTab === "reservation_stats" ||
+        activeTab === "reservation_calendar");
+
     if (
       activeTab !== "business_center" &&
+      !customFortyTalesTab &&
       !enabledModules.includes(
         (activeTab === "menu_management" ? "menu" : activeTab) as DashboardModule,
       )
@@ -10983,6 +11017,78 @@ function DashboardPage({
               </button>
             );
           })}
+          {isFortyTalesFox && (
+            <>
+              <div>
+                <button
+                  type="button"
+                  aria-expanded={tablesExpanded}
+                  aria-controls="dashboard-tables-subnav"
+                  onClick={() => setTablesExpanded((open) => !open)}
+                  className={`flex w-full items-center gap-4 rounded-[12px] px-4 py-3.5 text-left text-[12px] font-bold transition-colors ${activeTab === "table_map" || activeTab === "nfc" ? "bg-[#DC2727] text-white" : "text-white/50 hover:bg-white/[0.06] hover:text-white"}`}
+                >
+                  <span className="w-4 text-center">▦</span>
+                  <span className="flex-1">Τραπέζια</span>
+                  <span aria-hidden="true">{tablesExpanded ? "⌃" : "⌄"}</span>
+                </button>
+                {tablesExpanded && (
+                  <div id="dashboard-tables-subnav" className="dashboard-menu-subnav">
+                    {([
+                      { id: "table_map", label: "Κάτοψη" },
+                      { id: "nfc", label: "NFC κάρτες" },
+                    ] as const).map((sub) => (
+                      <button
+                        type="button"
+                        key={sub.id}
+                        aria-current={activeTab === sub.id ? "page" : undefined}
+                        onClick={() => {
+                          setActiveTab(sub.id);
+                          setSidebarOpen(false);
+                        }}
+                      >
+                        {sub.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <button
+                  type="button"
+                  aria-expanded={reservationsExpanded}
+                  aria-controls="dashboard-reservations-subnav"
+                  onClick={() => setReservationsExpanded((open) => !open)}
+                  className={`flex w-full items-center gap-4 rounded-[12px] px-4 py-3.5 text-left text-[12px] font-bold transition-colors ${activeTab === "reservation_stats" || activeTab === "reservation_calendar" || activeTab === "business_center" ? "bg-[#DC2727] text-white" : "text-white/50 hover:bg-white/[0.06] hover:text-white"}`}
+                >
+                  <span className="w-4 text-center">◷</span>
+                  <span className="flex-1">Κρατήσεις</span>
+                  <span aria-hidden="true">{reservationsExpanded ? "⌃" : "⌄"}</span>
+                </button>
+                {reservationsExpanded && (
+                  <div id="dashboard-reservations-subnav" className="dashboard-menu-subnav">
+                    {([
+                      { id: "reservation_stats", label: "Στατιστικά" },
+                      { id: "reservation_calendar", label: "Ημερολόγιο" },
+                      { id: "business_center", label: "Ρυθμίσεις" },
+                    ] as const).map((sub) => (
+                      <button
+                        type="button"
+                        key={sub.id}
+                        aria-current={activeTab === sub.id ? "page" : undefined}
+                        onClick={() => {
+                          setActiveTab(sub.id);
+                          setSidebarOpen(false);
+                        }}
+                      >
+                        {sub.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
         </nav>
 
         <div className="mt-auto space-y-4">
@@ -11114,6 +11220,14 @@ function DashboardPage({
                 ) : activeTab === "appointments" ? (
                   <AppointmentsTab
                     businessId={businessId}
+                  />
+                ) : isFortyTalesFox &&
+                  (activeTab === "table_map" ||
+                    activeTab === "reservation_stats" ||
+                    activeTab === "reservation_calendar") ? (
+                  <DashboardTabPlaceholder
+                    tab={activeTab}
+                    analytics={analytics}
                   />
                 ) : activeTab === "business_center" &&
                   analytics ? (
