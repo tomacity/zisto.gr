@@ -36,6 +36,7 @@ import { AdminPage } from "../../pages/AdminPage";
 import { ZistoConfiguratorSection } from "./ZistoConfiguratorSection";
 import { ConfettiBurst } from "./ConfettiBurst";
 import { AppointmentsTab } from "./AppointmentsTab";
+import { RestaurantReservationsTab } from "./RestaurantReservationsTab";
 
 const WORDMARK = "/images/zisto-wordmark.png";
 const WORDMARKWHITE = "/images/zisto-wordmark-white.png";
@@ -11224,9 +11225,9 @@ function DashboardPage({
                   (activeTab === "table_map" ||
                     activeTab === "reservation_stats" ||
                     activeTab === "reservation_calendar") ? (
-                  <DashboardTabPlaceholder
-                    tab={activeTab}
-                    analytics={analytics}
+                  <RestaurantReservationsTab
+                    businessId={analytics?.business_id ?? businessId ?? ""}
+                    view={activeTab}
                   />
                 ) : activeTab === "business_center" &&
                   analytics ? (
