@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { supabase } from "../../lib/supabase";
 
 type TableRow = {
@@ -76,7 +76,7 @@ export function RestaurantReservationsTab({ businessId, view }: Props) {
     const { error: e } = await supabase.from("restaurant_tables").update({ is_active: false }).eq("id", table.id).eq("business_id", businessId);
     if (e) setError(e.message); else { setSelected(null); await load(); }
   };
-  const moveTable = async (ev: React.PointerEvent, table: TableRow) => {
+  const moveTable = async (ev: ReactPointerEvent, table: TableRow) => {
     if (!editing || !boardRef.current || ev.button !== 0) return;
     const startX = ev.clientX, startY = ev.clientY, oldX = table.position_x, oldY = table.position_y;
     const target = ev.currentTarget as HTMLElement; target.setPointerCapture(ev.pointerId);
