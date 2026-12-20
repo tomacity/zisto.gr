@@ -119,20 +119,21 @@ export function RestaurantReservationsTab({ businessId, view }: Props) {
     const dy = (e: PointerEvent) => -(e.clientX - startX) * Math.sin(rotation) + (e.clientY - startY) * Math.cos(rotation);
     const compute = (e: PointerEvent) => {
       const x = dx(e), y = dy(e), shift = e.shiftKey;
-      let w = startW, h = startH, left = startLeft, top = startTop;
+      let w = startW, h = startH;
       if (shift) {
         const driver = handle.includes("left") || handle.includes("right") ? x / startW : y / startH;
         const outward = handle.includes("left") || handle.includes("top") ? -driver : driver;
         const factor = Math.max(48 / Math.min(startW, startH), Math.min(500 / Math.max(startW, startH), 1 + outward));
         w = Math.round(startW * factor); h = Math.round(startH * factor);
-        if (handle.includes("left")) { left = startLeft + startW - w; }
-        if (handle.includes("top")) { top = startTop + startH - h; }
       } else {
-        if (handle.includes("left")) { w = Math.max(48, Math.min(500, startW - x)); left = startLeft + startW - w; }
+        if (handle.includes("left")) w = Math.max(48, Math.min(500, startW - x));
         if (handle.includes("right")) w = Math.max(48, Math.min(500, startW + x));
-        if (handle.includes("top")) { h = Math.max(48, Math.min(500, startH - y)); top = startTop + startH - h; }
+        if (handle.includes("top")) h = Math.max(48, Math.min(500, startH - y));
         if (handle.includes("bottom")) h = Math.max(48, Math.min(500, startH + y));
       }
+      const deltaW = w - startW, deltaH = h - startH;
+      const left = startLeft + Math.cos(rotation) * x / 2 - Math.sin(rotation) * y / 2 - deltaW / 2;
+      const top = startTop + Math.sin(rotation) * x / 2 + Math.cos(rotation) * y / 2 - deltaH / 2;
       return { w, h, left, top };
     };
     const move = (e: PointerEvent) => { const p = compute(e); target.style.width = p.w + "px"; target.style.height = p.h + "px"; target.style.left = p.left + "px"; target.style.top = p.top + "px"; };
