@@ -32,6 +32,8 @@ export function RestaurantReservationsTab({ businessId, view }: Props) {
   const [selected, setSelected] = useState<TableRow | null>(null);
   const [week, setWeek] = useState(() => weekStart(new Date()));
   const [adding, setAdding] = useState(false);
+  const [nameMissing, setNameMissing] = useState(false);
+  const [shakeTick, setShakeTick] = useState(0);
   const [draft, setDraft] = useState({ name: "", area: "Εσωτερικός χώρος", shape: "circle" as TableRow["shape"], capacity: 2 });
   const boardRef = useRef<HTMLDivElement>(null);
 
@@ -63,7 +65,8 @@ export function RestaurantReservationsTab({ businessId, view }: Props) {
     if (e) setError(e.message); else await load();
   };
   const createTable = async () => {
-    if (!draft.name.trim()) return;
+    if (!draft.name.trim()) { setNameMissing(true); setShakeTick(value => value + 1); return; }
+    setNameMissing(false);
     const areaTables = tables.filter(x => x.area === draft.area);
     const { error: e } = await supabase.from("restaurant_tables").insert({
       business_id: businessId, name: draft.name.trim(), area: draft.area, shape: draft.shape,
@@ -81,7 +84,6 @@ export function RestaurantReservationsTab({ businessId, view }: Props) {
     const startX = ev.clientX, startY = ev.clientY, oldX = table.position_x, oldY = table.position_y;
     const target = ev.currentTarget as HTMLElement; target.setPointerCapture(ev.pointerId);
     const move = (e: PointerEvent) => {
-      const rect = boardRef.current?.getBoundingClientRect(); if (!rect) return;
       const x = Math.max(0, Math.min(1400, oldX + e.clientX - startX));
       const y = Math.max(0, Math.min(620, oldY + e.clientY - startY));
       target.style.left = x + "px"; target.style.top = y + "px";
@@ -93,6 +95,62 @@ export function RestaurantReservationsTab({ businessId, view }: Props) {
       await saveTable(table.id, { position_x: x, position_y: y });
     };
     target.addEventListener("pointermove", move); target.addEventListener("pointerup", up, { once: true });
+  };
+
+  const resizeTable = (ev: ReactPointerEvent, table: TableRow, handle: "left" | "right" | "top" | "bottom" | "top-left" | "top-right" | "bottom-left" | "bottom-right") => {
+    if (!editing || ev.button !== 0) return;
+    ev.preventDefault(); ev.stopPropagation();
+    const startX = ev.clientX, startY = ev.clientY;
+    const startW = table.width_px, startH = table.height_px, startLeft = table.position_x, startTop = table.position_y;
+    const target = (ev.currentTarget as HTMLElement).parentElement;
+    if (!target) return;
+    const rotation = table.rotation * Math.PI / 180;
+    const dx = (e: PointerEvent) => (e.clientX - startX) * Math.cos(rotation) + (e.clientY - startY) * Math.sin(rotation);
+    const dy = (e: PointerEvent) => -(e.clientX - startX) * Math.sin(rotation) + (e.clientY - startY) * Math.cos(rotation);
+    const compute = (e: PointerEvent) => {
+      const x = dx(e), y = dy(e), shift = e.shiftKey || table.shape !== "rect";
+      let w = startW, h = startH, left = startLeft, top = startTop;
+      if (shift) {
+        const driver = handle.includes("left") || handle.includes("right") ? x / startW : y / startH;
+        const outward = handle.includes("left") || handle.includes("top") ? -driver : driver;
+        const factor = Math.max(48 / Math.min(startW, startH), Math.min(500 / Math.max(startW, startH), 1 + outward));
+        w = Math.round(startW * factor); h = Math.round(startH * factor);
+        if (handle.includes("left")) { left = startLeft + startW - w; }
+        if (handle.includes("top")) { top = startTop + startH - h; }
+      } else {
+        if (handle.includes("left")) { w = Math.max(48, Math.min(500, startW - x)); left = startLeft + startW - w; }
+        if (handle.includes("right")) w = Math.max(48, Math.min(500, startW + x));
+        if (handle.includes("top")) { h = Math.max(48, Math.min(500, startH - y)); top = startTop + startH - h; }
+        if (handle.includes("bottom")) h = Math.max(48, Math.min(500, startH + y));
+      }
+      return { w, h, left, top };
+    };
+    const move = (e: PointerEvent) => { const p = compute(e); target.style.width = p.w + "px"; target.style.height = p.h + "px"; target.style.left = p.left + "px"; target.style.top = p.top + "px"; };
+    const up = async (e: PointerEvent) => {
+      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
+      const p = compute(e);
+      await saveTable(table.id, { width_px: p.w, height_px: p.h, position_x: Math.round(p.left), position_y: Math.round(p.top) });
+    };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up, { once: true });
+  };
+
+  const rotateTable = (ev: ReactPointerEvent, table: TableRow) => {
+    if (!editing || ev.button !== 0) return;
+    ev.preventDefault(); ev.stopPropagation();
+    const target = (ev.currentTarget as HTMLElement).parentElement;
+    if (!target) return;
+    const rect = target.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
+    const pointerAngle = (e: PointerEvent) => Math.atan2(e.clientY - cy, e.clientX - cx) * 180 / Math.PI + 90;
+    const startAngle = pointerAngle(ev.nativeEvent);
+    const startRotation = table.rotation;
+    const move = (e: PointerEvent) => { target.style.transform = "rotate(" + ((startRotation + pointerAngle(e) - startAngle + 360) % 360) + "deg)"; };
+    const up = async (e: PointerEvent) => {
+      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
+      const rotation = Math.round((startRotation + pointerAngle(e) - startAngle + 360) % 360);
+      await saveTable(table.id, { rotation });
+    };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up, { once: true });
   };
 
   const weekDays = Array.from({ length: 7 }, (_, i) => new Date(week.getTime() + i * 86400000));
@@ -120,14 +178,14 @@ export function RestaurantReservationsTab({ businessId, view }: Props) {
     </div>
     {error && <div role="alert" className="rounded-2xl bg-red-50 p-4 text-sm text-red-700">{error}</div>}
     {loading ? <div className="rounded-3xl bg-white p-10 text-sm text-black/50">Φόρτωση δεδομένων…</div> : view === "table_map" ? <>
-      <div className="flex flex-wrap gap-2">{[...new Set(tables.map(t=>t.area))].map(area=><span key={area} className="rounded-full bg-white px-4 py-2 text-xs font-bold">{area}</span>)}{tables.length===0&&<span className="text-sm text-black/45">Δεν έχουν προστεθεί τραπέζια ακόμα. Πάτησε «Επεξεργασία» και μετά «+ Τραπέζι».</span>}</div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex flex-wrap gap-2">{[...new Set(tables.map(t=>t.area))].map(area=><span key={area} className="rounded-full bg-white px-4 py-2 text-xs font-bold">{area}</span>)}{tables.length===0&&<span className="text-sm text-black/45">Δεν έχουν προστεθεί τραπέζια ακόμα. Πάτησε «Επεξεργασία» και μετά «+ Τραπέζι».</span>}</div>{editing&&<span className="text-xs text-black/45">Σύρε το τραπέζι για μετακίνηση · τις λαβές για μέγεθος · Shift για αναλογικό scale · ↻ για περιστροφή</span>}</div>
       <div ref={boardRef} className="relative min-h-[560px] overflow-auto rounded-3xl border border-black/5 bg-white" style={{backgroundImage:"radial-gradient(#00000012 1px, transparent 1px)",backgroundSize:"22px 22px"}}>
         {tables.map(table=>{const booking=assignedNow(table); const picked=selected?.id===table.id; const size=table.shape==="circle"?Math.min(table.width_px,table.height_px):table.shape==="square"?Math.max(table.width_px,table.height_px):null;
-          return <button key={table.id} onPointerDown={e=>void moveTable(e,table)} onClick={()=>setSelected(table)} style={{position:"absolute",left:table.position_x,top:table.position_y,width:table.shape==="rect"?table.width_px:size,height:table.shape==="rect"?table.height_px:size,transform:"rotate("+table.rotation+"deg)",touchAction:editing?"none":"auto"}} className={"flex select-none flex-col items-center justify-center border-2 text-center shadow-sm "+(table.shape==="circle"?"rounded-full":"rounded-2xl")+" "+(editing?"border-dashed border-black/25 bg-transparent":"border-[#237A54]/30 "+(booking?"bg-[#F9D7D2] text-[#922]":"bg-[#E7F2EC] text-[#185638]"))+(picked?" ring-2 ring-[#DC2727]":"")}><span className="font-black">{table.name}</span><span className="text-[10px]">{table.capacity} άτομα</span>{booking&&<span className="max-w-full truncate text-[9px]">{new Date(booking.starts_at).toLocaleTimeString("el-GR",{hour:"2-digit",minute:"2-digit"})} · {booking.customer_name}</span>}</button>;
+          return <button key={table.id} onPointerDown={e=>void moveTable(e,table)} onClick={()=>setSelected(table)} style={{position:"absolute",left:table.position_x,top:table.position_y,width:table.shape==="rect"?table.width_px:size,height:table.shape==="rect"?table.height_px:size,transform:"rotate("+table.rotation+"deg)",touchAction:editing?"none":"auto"}} className={"flex select-none flex-col items-center justify-center border-2 text-center shadow-sm "+(table.shape==="circle"?"rounded-full":"rounded-2xl")+" "+(editing?"border-dashed border-black/25 bg-transparent":"border-[#237A54]/30 "+(booking?"bg-[#F9D7D2] text-[#922]":"bg-[#E7F2EC] text-[#185638]"))+(picked?" ring-2 ring-[#DC2727]":"")}><span className="font-black">{table.name}</span><span className="text-[10px]">{table.capacity} άτομα</span>{booking&&<span className="max-w-full truncate text-[9px]">{new Date(booking.starts_at).toLocaleTimeString("el-GR",{hour:"2-digit",minute:"2-digit"})} · {booking.customer_name}</span>}{editing&&<><span aria-label="Αλλαγή πλάτους" onPointerDown={e=>resizeTable(e,table,"left")} className="absolute -left-2 top-1/2 z-10 h-4 w-4 -translate-y-1/2 rounded-full border-2 border-[#DC2727] bg-white cursor-ew-resize"/><span aria-label="Αλλαγή πλάτους" onPointerDown={e=>resizeTable(e,table,"right")} className="absolute -right-2 top-1/2 z-10 h-4 w-4 -translate-y-1/2 rounded-full border-2 border-[#DC2727] bg-white cursor-ew-resize"/><span aria-label="Αλλαγή ύψους" onPointerDown={e=>resizeTable(e,table,"top")} className="absolute left-1/2 -top-2 z-10 h-4 w-4 -translate-x-1/2 rounded-full border-2 border-[#DC2727] bg-white cursor-ns-resize"/><span aria-label="Αλλαγή ύψους" onPointerDown={e=>resizeTable(e,table,"bottom")} className="absolute left-1/2 -bottom-2 z-10 h-4 w-4 -translate-x-1/2 rounded-full border-2 border-[#DC2727] bg-white cursor-ns-resize"/><span aria-label="Αναλογικό μέγεθος" onPointerDown={e=>resizeTable(e,table,"top-left")} className="absolute -left-2 -top-2 z-10 h-3 w-3 rounded-sm border border-[#DC2727] bg-white cursor-nwse-resize"/><span aria-label="Αναλογικό μέγεθος" onPointerDown={e=>resizeTable(e,table,"top-right")} className="absolute -right-2 -top-2 z-10 h-3 w-3 rounded-sm border border-[#DC2727] bg-white cursor-nesw-resize"/><span aria-label="Αναλογικό μέγεθος" onPointerDown={e=>resizeTable(e,table,"bottom-left")} className="absolute -bottom-2 -left-2 z-10 h-3 w-3 rounded-sm border border-[#DC2727] bg-white cursor-nesw-resize"/><span aria-label="Αναλογικό μέγεθος" onPointerDown={e=>resizeTable(e,table,"bottom-right")} className="absolute -bottom-2 -right-2 z-10 h-3 w-3 rounded-sm border border-[#DC2727] bg-white cursor-nwse-resize"/><span aria-label="Περιστροφή" onPointerDown={e=>rotateTable(e,table)} className="absolute left-1/2 -top-9 z-20 grid h-6 w-6 -translate-x-1/2 place-items-center rounded-full border border-[#DC2727] bg-white text-[#DC2727] cursor-grab">↻</span></>}</button>;
         })}
       </div>
-      {selected && <div className="rounded-3xl bg-white p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-black">{selected.name}</h2><p className="text-sm text-black/50">{selected.area} · {selected.capacity} άτομα</p></div><div className="flex flex-wrap gap-2">{editing&&<><button className="rounded-full bg-black/5 px-4 py-2" onClick={()=>void saveTable(selected.id,{rotation:(selected.rotation+15)%360})}>↻ Περιστροφή</button><button className="rounded-full bg-black/5 px-4 py-2" onClick={()=>void saveTable(selected.id,{width_px:Math.min(500,selected.width_px+12),height_px:selected.shape==="rect"?selected.height_px:Math.min(500,selected.height_px+12)})}>Μεγαλύτερο</button><button className="rounded-full bg-black/5 px-4 py-2" onClick={()=>void removeTable(selected)}>Αφαίρεση</button></>}<button onClick={()=>setSelected(null)} className="rounded-full bg-black/5 px-4 py-2">Κλείσιμο</button></div></div><div className="mt-4 border-t pt-4"><p className="text-xs font-bold uppercase tracking-wider text-black/40">Κρατήσεις εβδομάδας</p>{assignments.filter(a=>a.table_id===selected.id).map(a=>{const r=reservations.find(x=>x.id===a.reservation_id);return r?<p key={r.id} className="mt-2 text-sm"><b>{new Date(r.starts_at).toLocaleDateString("el-GR",{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}</b> · {r.customer_name} · {r.party_size} άτομα · {statusLabel[r.status]||r.status}</p>:null})}{!assignments.some(a=>a.table_id===selected.id)&&<p className="mt-2 text-sm text-black/45">Δεν υπάρχουν συνδεδεμένες κρατήσεις.</p>}</div></div>}
+      {selected && <div className="rounded-3xl bg-white p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-black">{selected.name}</h2><p className="text-sm text-black/50">{selected.area} · {selected.capacity} άτομα</p></div><div className="flex flex-wrap gap-2">{editing&&<button className="rounded-full bg-black/5 px-4 py-2" onClick={()=>void removeTable(selected)}>Αφαίρεση</button>}<button onClick={()=>setSelected(null)} className="rounded-full bg-black/5 px-4 py-2">Κλείσιμο</button></div></div><div className="mt-4 border-t pt-4"><p className="text-xs font-bold uppercase tracking-wider text-black/40">Κρατήσεις εβδομάδας</p>{assignments.filter(a=>a.table_id===selected.id).map(a=>{const r=reservations.find(x=>x.id===a.reservation_id);return r?<p key={r.id} className="mt-2 text-sm"><b>{new Date(r.starts_at).toLocaleDateString("el-GR",{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}</b> · {r.customer_name} · {r.party_size} άτομα · {statusLabel[r.status]||r.status}</p>:null})}{!assignments.some(a=>a.table_id===selected.id)&&<p className="mt-2 text-sm text-black/45">Δεν υπάρχουν συνδεδεμένες κρατήσεις.</p>}</div></div>}
     </> : view === "reservation_calendar" ? <div className="grid gap-3 md:grid-cols-7">{weekDays.map(day=>{const list=weekReservations.filter(r=>new Date(r.starts_at).toDateString()===day.toDateString()); return <div key={day.toISOString()} className="min-h-48 rounded-2xl bg-white p-4"><p className="mb-3 text-xs font-black uppercase">{day.toLocaleDateString("el-GR",{weekday:"short",day:"numeric",month:"short"})}</p>{list.length===0?<p className="text-xs text-black/35">Χωρίς κράτηση</p>:list.map(r=><article key={r.id} className="mb-2 rounded-xl bg-[#F6F6F4] p-3"><p className="text-sm font-black">{new Date(r.starts_at).toLocaleTimeString("el-GR",{hour:"2-digit",minute:"2-digit"})} · {r.customer_name}</p><p className="mt-1 text-xs">{r.party_size} άτομα · {statusLabel[r.status]||r.status}</p>{activeStatuses.includes(r.status)&&<button onClick={async()=>{const {error:e}=await supabase.from("restaurant_reservations").update({status:r.status==="pending"?"confirmed":"seated"}).eq("id",r.id).eq("business_id",businessId);if(e)setError(e.message);else await load();}} className="mt-2 text-xs font-bold text-[#DC2727]">{r.status==="pending"?"Επιβεβαίωση":"Σήμανση ως καθισμένοι"}</button>}</article>)}</div>})}</div> : <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{[{label:"Κρατήσεις εβδομάδας",value:totals.week},{label:"Σε αναμονή",value:totals.pending},{label:"Καλύψεις επισκεπτών",value:totals.guests},{label:"Ενεργά τραπέζια",value:totals.tables}].map(x=><div key={x.label} className="rounded-3xl bg-white p-6"><p className="text-xs font-bold uppercase tracking-wider text-black/40">{x.label}</p><p className="mt-4 text-4xl font-black">{x.value}</p></div>)}</div>}
-    {adding&&<div className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-4"><form onSubmit={e=>{e.preventDefault();void createTable();}} className="w-full max-w-md space-y-4 rounded-3xl bg-white p-6"><h2 className="text-xl font-black">Νέο τραπέζι</h2><label className="block text-sm font-bold">Όνομα<input autoFocus value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})} placeholder="π.χ. Τραπέζι 1" className="mt-1 w-full rounded-xl border p-3 font-normal"/></label><label className="block text-sm font-bold">Χώρος<select value={draft.area} onChange={e=>setDraft({...draft,area:e.target.value})} className="mt-1 w-full rounded-xl border p-3 font-normal"><option>Εσωτερικός χώρος</option><option>Εξωτερικός χώρος</option></select></label><div className="grid grid-cols-2 gap-3"><label className="text-sm font-bold">Σχήμα<select value={draft.shape} onChange={e=>setDraft({...draft,shape:e.target.value as TableRow["shape"]})} className="mt-1 w-full rounded-xl border p-3 font-normal"><option value="circle">Κύκλος</option><option value="square">Τετράγωνο</option><option value="rect">Ορθογώνιο</option></select></label><label className="text-sm font-bold">Θέσεις<input type="number" min="1" max="40" value={draft.capacity} onChange={e=>setDraft({...draft,capacity:+e.target.value})} className="mt-1 w-full rounded-xl border p-3 font-normal"/></label></div><div className="flex justify-end gap-2"><button type="button" onClick={()=>setAdding(false)} className="rounded-full bg-black/5 px-4 py-2">Άκυρο</button><button className="rounded-full bg-[#DC2727] px-5 py-2 font-bold text-white">Αποθήκευση</button></div></form></div>}
+    {adding&&<div className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-4"><style>{`@keyframes restaurant-popup-shake{0%,100%{transform:translateX(0)}20%,60%{transform:translateX(-9px)}40%,80%{transform:translateX(9px)}}`}</style><form key={shakeTick} onSubmit={e=>{e.preventDefault();void createTable();}} style={nameMissing?{animation:"restaurant-popup-shake .42s ease-in-out"}:undefined} className="w-full max-w-md space-y-4 rounded-3xl bg-white p-6"><h2 className="text-xl font-black">Νέο τραπέζι</h2><label className="block text-sm font-bold">Όνομα<input autoFocus value={draft.name} onChange={e=>{setDraft({...draft,name:e.target.value});if(e.target.value.trim())setNameMissing(false);}} placeholder={nameMissing?"Συμπλήρωσε το όνομα του τραπεζιού":"π.χ. Τραπέζι 1"} aria-invalid={nameMissing} className={"mt-1 w-full rounded-xl border p-3 font-normal outline-none transition-colors "+(nameMissing?"border-red-500 bg-red-50 placeholder:text-red-500 focus:ring-2 focus:ring-red-300":"border-black/15")}/>{nameMissing&&<span className="mt-1 block text-xs font-semibold text-red-600">Το όνομα είναι υποχρεωτικό.</span>}</label><label className="block text-sm font-bold">Χώρος<select value={draft.area} onChange={e=>setDraft({...draft,area:e.target.value})} className="mt-1 w-full rounded-xl border p-3 font-normal"><option>Εσωτερικός χώρος</option><option>Εξωτερικός χώρος</option></select></label><div className="grid grid-cols-2 gap-3"><label className="text-sm font-bold">Σχήμα<select value={draft.shape} onChange={e=>setDraft({...draft,shape:e.target.value as TableRow["shape"]})} className="mt-1 w-full rounded-xl border p-3 font-normal"><option value="circle">Κύκλος</option><option value="square">Τετράγωνο</option><option value="rect">Ορθογώνιο</option></select></label><label className="text-sm font-bold">Θέσεις<input type="number" min="1" max="40" value={draft.capacity} onChange={e=>setDraft({...draft,capacity:+e.target.value})} className="mt-1 w-full rounded-xl border p-3 font-normal"/></label></div><div className="flex justify-end gap-2"><button type="button" onClick={()=>setAdding(false)} className="rounded-full bg-black/5 px-4 py-2">Άκυρο</button><button className="rounded-full bg-[#DC2727] px-5 py-2 font-bold text-white">Αποθήκευση</button></div></form></div>}
   </section>;
 }
