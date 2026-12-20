@@ -11030,7 +11030,7 @@ function DashboardPage({
                 >
                   <span className="w-4 text-center">▦</span>
                   <span className="flex-1">Τραπέζια</span>
-                  <span aria-hidden="true">{tablesExpanded ? "⌃" : "⌄"}</span>
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true" style={{transform:tablesExpanded?"rotate(180deg)":"none",transition:"transform .2s"}}><path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
                 </button>
                 {tablesExpanded && (
                   <div id="dashboard-tables-subnav" className="dashboard-menu-subnav">
@@ -11064,7 +11064,7 @@ function DashboardPage({
                 >
                   <span className="w-4 text-center">◷</span>
                   <span className="flex-1">Κρατήσεις</span>
-                  <span aria-hidden="true">{reservationsExpanded ? "⌃" : "⌄"}</span>
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true" style={{transform:reservationsExpanded?"rotate(180deg)":"none",transition:"transform .2s"}}><path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
                 </button>
                 {reservationsExpanded && (
                   <div id="dashboard-reservations-subnav" className="dashboard-menu-subnav">
