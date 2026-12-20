@@ -62,7 +62,7 @@ export function RestaurantReservationsTab({ businessId, view }: Props) {
   const saveTable = async (id: string, patch: Partial<TableRow>) => {
     setError("");
     const { error: e } = await supabase.from("restaurant_tables").update(patch).eq("id", id).eq("business_id", businessId);
-    if (e) setError(e.message); else await load();
+    if (e) setError(e.message); else { setSelected(current => current?.id === id ? { ...current, ...patch } : current); await load(); }
   };
   const createTable = async () => {
     if (!draft.name.trim()) { setNameMissing(true); setShakeTick(value => value + 1); return; }
