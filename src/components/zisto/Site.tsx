@@ -10731,7 +10731,7 @@ function DashboardPage({
     <main className="min-h-screen bg-[#F6F6F4] font-sans text-[#222]">
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-[280px] flex-col bg-[#222] p-6 text-white transition-transform duration-500 ${orderView?"":"lg:translate-x-0"} ${
+        className={`fixed inset-y-0 left-0 z-50 flex h-screen max-h-screen w-[280px] flex-col overflow-y-auto overscroll-y-contain bg-[#222] p-6 text-white transition-transform duration-500 ${orderView?"":"lg:translate-x-0"} ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
