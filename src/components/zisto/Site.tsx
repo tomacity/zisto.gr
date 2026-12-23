@@ -8179,13 +8179,17 @@ function NfcCardsTab({
   
   const [cardAnalyticsLoading, setCardAnalyticsLoading] =
     useState(false);
-  
-  const [selectedAnalyticsDate, setSelectedAnalyticsDate] =
+  const [activityTab, setActivityTab] =
+    useState<"menu" | "review" | "reservations">("menu");
+  const [reservationRows, setReservationRows] =
+    useState<Array<{ id: string; customer_name: string; party_size: number; starts_at: string; status: string }>>([]);
+  const [reservationLoading, setReservationLoading] =
+    useState(false);
+  const [reservationTableFound, setReservationTableFound] =
+    useState<boolean | null>(null);
+  const [reservationError, setReservationError] =
     useState("");
 
-  const [analyticsCalendarMonth, setAnalyticsCalendarMonth] =
-  useState(new Date());
-  
   const [editingCard, setEditingCard] =
     useState<NfcCard | null>(null);
 
@@ -8215,18 +8219,6 @@ function NfcCardsTab({
           card_id: analyticsCard.id,
         });
 
-      const calendarMonthKey = [
-        analyticsCalendarMonth.getFullYear(),
-        String(
-          analyticsCalendarMonth.getMonth() + 1,
-        ).padStart(2, "0"),
-      ].join("-");
-      
-      params.set(
-        "month",
-        calendarMonthKey,
-      );
-
       if (businessId) {
         params.set(
           "business_id",
@@ -8234,17 +8226,7 @@ function NfcCardsTab({
         );
       }
 
-      if (selectedAnalyticsDate) {
-        params.set(
-          "date",
-          selectedAnalyticsDate,
-        );
-      } else {
-        params.set(
-          "period",
-          "7d",
-        );
-      }
+      params.set("period", "7d");
 
       const response = await fetch(
   `/api/cards?analytics=card&${params.toString()}`,
@@ -8297,10 +8279,86 @@ function NfcCardsTab({
   };
 }, [
   analyticsCard?.id,
-  selectedAnalyticsDate,
-  analyticsCalendarMonth,
   businessId,
 ]);
+
+  useEffect(() => {
+    if (!analyticsCard || activityTab !== "reservations" || !businessId) {
+      setReservationRows([]);
+      setReservationTableFound(null);
+      setReservationError("");
+      return;
+    }
+
+    let cancelled = false;
+    let loadingRequest = false;
+
+    const loadReservations = async () => {
+      if (loadingRequest) return;
+      loadingRequest = true;
+      if (!cancelled) setReservationLoading(true);
+      try {
+        const { data: table, error: tableError } = await supabase
+          .from("restaurant_tables")
+          .select("id")
+          .eq("business_id", businessId)
+          .eq("name", analyticsCard.name)
+          .limit(1)
+          .maybeSingle();
+        if (tableError) throw tableError;
+        if (!table) {
+          if (!cancelled) {
+            setReservationTableFound(false);
+            setReservationRows([]);
+            setReservationError("");
+          }
+          return;
+        }
+
+        const { data: assignments, error: assignmentError } = await supabase
+          .from("restaurant_reservation_table_assignments")
+          .select("reservation_id")
+          .eq("business_id", businessId)
+          .eq("table_id", table.id)
+          .is("released_at", null);
+        if (assignmentError) throw assignmentError;
+        const reservationIds = [...new Set((assignments ?? []).map((row) => row.reservation_id).filter(Boolean))];
+
+        let rows: Array<{ id: string; customer_name: string; party_size: number; starts_at: string; status: string }> = [];
+        if (reservationIds.length) {
+          const { data, error: reservationsError } = await supabase
+            .from("restaurant_reservations")
+            .select("id,customer_name,party_size,starts_at,status")
+            .eq("business_id", businessId)
+            .in("id", reservationIds)
+            .order("starts_at", { ascending: false })
+            .limit(30);
+          if (reservationsError) throw reservationsError;
+          rows = data ?? [];
+        }
+
+        if (!cancelled) {
+          setReservationTableFound(true);
+          setReservationRows(rows);
+          setReservationError("");
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setReservationError(error instanceof Error ? error.message : "Δεν φορτώθηκαν οι κρατήσεις.");
+        }
+      } finally {
+        loadingRequest = false;
+        if (!cancelled) setReservationLoading(false);
+      }
+    };
+
+    void loadReservations();
+    const interval = window.setInterval(() => void loadReservations(), 30000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [analyticsCard?.id, analyticsCard?.name, activityTab, businessId]);
 
   const [orderedCards, setOrderedCards] =
     useState<NfcCard[]>(cards);
