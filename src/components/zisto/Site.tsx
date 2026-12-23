@@ -11041,6 +11041,18 @@ function DashboardPage({
                         ...currentCards,
                       ]);
                     }}
+                    onNfcCardUpdated={(updatedCard) => {
+                      const card = updatedCard as NfcCard;
+                      setCards((currentCards) =>
+                        currentCards.map((currentCard) =>
+                          currentCard.id === card.id ? { ...currentCard, ...card } : currentCard,
+                        ),
+                      );
+                    }}
+                    onNfcCardDeleted={(cardId) => {
+                      deletedCardIds.current.add(cardId);
+                      setCards((currentCards) => currentCards.filter((card) => card.id !== cardId));
+                    }}
                   />
                 ) : activeTab === "business_center" &&
                   analytics ? (
