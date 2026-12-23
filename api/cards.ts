@@ -1010,15 +1010,20 @@ const calendarEndKey = [
           return res.status(409).json({ error: "Το όνομα αντιστοιχεί σε περισσότερα από ένα τραπέζια στην Κάτοψη." });
         }
         if (linkedTables.length === 1) {
+          const tableUpdateQuery = new URLSearchParams({
+            business_id: `eq.${businessId}`,
+            id: `eq.${linkedTables[0].id}`,
+          });
           const tableUpdate = await supabaseRequest({
             supabaseUrl,
             supabaseSecretKey,
-            path: `/rest/v1/restaurant_tables?${tableQuery.toString()}`,
+            path: `/rest/v1/restaurant_tables?${tableUpdateQuery.toString()}`,
             method: "PATCH",
             headers: { Prefer: "return=representation" },
             body: syncPatch,
           });
           if (!tableUpdate.ok) {
+            console.error("Restaurant table sync failed:", await tableUpdate.text());
             await supabaseRequest({
               supabaseUrl,
               supabaseSecretKey,
