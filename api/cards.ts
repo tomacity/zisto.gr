@@ -978,7 +978,10 @@ const calendarEndKey = [
         const tableQuery = new URLSearchParams({
           business_id: `eq.${businessId}`,
           name: `eq.${existingCard.name}`,
+          is_active: `eq.${existingCard.is_active}`,
           select: "id",
+          order: "created_at.desc",
+          limit: existingCard.is_active ? "2" : "1",
         });
         const tableLookup = await supabaseRequest({
           supabaseUrl,
@@ -1050,7 +1053,7 @@ const calendarEndKey = [
       }
       const cardLookup = new URLSearchParams({
         landing_page_id: `in.(${allowedLandingPageIds.join(",")})`,
-        select: "id,name",
+        select: "id,name,is_active",
         limit: requestedCardId ? "1" : "2",
       });
       if (requestedCardId) cardLookup.set("id", `eq.${requestedCardId}`);
@@ -1076,7 +1079,10 @@ const calendarEndKey = [
       const tableQuery = new URLSearchParams({
         business_id: `eq.${businessId}`,
         name: `eq.${card.name}`,
+        is_active: `eq.${card.is_active}`,
         select: "id,is_active",
+        order: "created_at.desc",
+        limit: card.is_active ? "2" : "1",
       });
       const tableLookup = await supabaseRequest({
         supabaseUrl,
