@@ -4,6 +4,8 @@ import { Pencil as TablePencil, Copy as TableCopy, Check as TableCheck, Eye as T
 import { GlobalLoader } from "../ui/GlobalLoader";
 import { CountUp, MetricValue } from "../ui/CountUp";
 import { startLiveRefresh } from "../../lib/live-refresh.js";
+import { DayPicker } from "react-day-picker";
+import "react-day-picker/style.css";
 
 import {
   useEffect,
@@ -29,13 +31,12 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 
 import { createPortal } from "react-dom";
-import { DayPicker } from "react-day-picker";
-import "react-day-picker/style.css";
 import { supabase } from "../../lib/supabase";
 import { AdminPage } from "../../pages/AdminPage";
 import { ZistoConfiguratorSection } from "./ZistoConfiguratorSection";
 import { ConfettiBurst } from "./ConfettiBurst";
 import { AppointmentsTab } from "./AppointmentsTab";
+import { RestaurantReservationsTab } from "./RestaurantReservationsTab";
 
 const WORDMARK = "/images/zisto-wordmark.png";
 const WORDMARKWHITE = "/images/zisto-wordmark-white.png";
@@ -8154,7 +8155,6 @@ function NfcCardsTab({
   loading,
   error,
   businessId,
-  onCardCreated,
   onCardUpdated,
   onCardDeleted,
 }: {
@@ -8162,7 +8162,6 @@ function NfcCardsTab({
   loading: boolean;
   error: string | null;
   businessId?: string | null;
-  onCardCreated: (card: NfcCard) => void;
   onCardUpdated: (card: NfcCard) => void;
   onCardDeleted: (cardId: string) => void;
 }) {
@@ -8180,13 +8179,19 @@ function NfcCardsTab({
   
   const [cardAnalyticsLoading, setCardAnalyticsLoading] =
     useState(false);
-  
-  const [selectedAnalyticsDate, setSelectedAnalyticsDate] =
+  const [activityTab, setActivityTab] =
+    useState<"menu" | "review" | "reservations">("menu");
+  const [selectedAnalyticsDate, setSelectedAnalyticsDate] = useState("");
+  const [analyticsCalendarMonth, setAnalyticsCalendarMonth] = useState(new Date());
+  const [reservationRows, setReservationRows] =
+    useState<Array<{ id: string; customer_name: string; party_size: number; starts_at: string; status: string }>>([]);
+  const [reservationLoading, setReservationLoading] =
+    useState(false);
+  const [reservationTableFound, setReservationTableFound] =
+    useState<boolean | null>(null);
+  const [reservationError, setReservationError] =
     useState("");
 
-  const [analyticsCalendarMonth, setAnalyticsCalendarMonth] =
-  useState(new Date());
-  
   const [editingCard, setEditingCard] =
     useState<NfcCard | null>(null);
 
@@ -8216,18 +8221,6 @@ function NfcCardsTab({
           card_id: analyticsCard.id,
         });
 
-      const calendarMonthKey = [
-        analyticsCalendarMonth.getFullYear(),
-        String(
-          analyticsCalendarMonth.getMonth() + 1,
-        ).padStart(2, "0"),
-      ].join("-");
-      
-      params.set(
-        "month",
-        calendarMonthKey,
-      );
-
       if (businessId) {
         params.set(
           "business_id",
@@ -8235,16 +8228,15 @@ function NfcCardsTab({
         );
       }
 
+      const calendarMonthKey = [
+        analyticsCalendarMonth.getFullYear(),
+        String(analyticsCalendarMonth.getMonth() + 1).padStart(2, "0"),
+      ].join("-");
+      params.set("month", calendarMonthKey);
       if (selectedAnalyticsDate) {
-        params.set(
-          "date",
-          selectedAnalyticsDate,
-        );
+        params.set("date", selectedAnalyticsDate);
       } else {
-        params.set(
-          "period",
-          "7d",
-        );
+        params.set("period", "7d");
       }
 
       const response = await fetch(
@@ -8302,6 +8294,84 @@ function NfcCardsTab({
   analyticsCalendarMonth,
   businessId,
 ]);
+
+  useEffect(() => {
+    if (!analyticsCard || activityTab !== "reservations" || !businessId) {
+      setReservationRows([]);
+      setReservationTableFound(null);
+      setReservationError("");
+      return;
+    }
+
+    let cancelled = false;
+    let loadingRequest = false;
+
+    const loadReservations = async () => {
+      if (loadingRequest) return;
+      loadingRequest = true;
+      if (!cancelled) setReservationLoading(true);
+      try {
+        const { data: table, error: tableError } = await supabase
+          .from("restaurant_tables")
+          .select("id")
+          .eq("business_id", businessId)
+          .eq("name", analyticsCard.name)
+          .limit(1)
+          .maybeSingle();
+        if (tableError) throw tableError;
+        if (!table) {
+          if (!cancelled) {
+            setReservationTableFound(false);
+            setReservationRows([]);
+            setReservationError("");
+          }
+          return;
+        }
+
+        const { data: assignments, error: assignmentError } = await supabase
+          .from("restaurant_reservation_table_assignments")
+          .select("reservation_id")
+          .eq("business_id", businessId)
+          .eq("table_id", table.id)
+          .is("released_at", null);
+        if (assignmentError) throw assignmentError;
+        const reservationIds = [...new Set((assignments ?? []).map((row) => row.reservation_id).filter(Boolean))];
+
+        let rows: Array<{ id: string; customer_name: string; party_size: number; starts_at: string; status: string }> = [];
+        if (reservationIds.length) {
+          const { data, error: reservationsError } = await supabase
+            .from("restaurant_reservations")
+            .select("id,customer_name,party_size,starts_at,status")
+            .eq("business_id", businessId)
+            .in("id", reservationIds)
+            .order("starts_at", { ascending: false })
+            .limit(30);
+          if (reservationsError) throw reservationsError;
+          rows = data ?? [];
+        }
+
+        if (!cancelled) {
+          setReservationTableFound(true);
+          setReservationRows(rows);
+          setReservationError("");
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setReservationError(error instanceof Error ? error.message : "Δεν φορτώθηκαν οι κρατήσεις.");
+        }
+      } finally {
+        loadingRequest = false;
+        if (!cancelled) setReservationLoading(false);
+      }
+    };
+
+    void loadReservations();
+    const interval = window.setInterval(() => void loadReservations(), 30000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [analyticsCard?.id, analyticsCard?.name, activityTab, businessId]);
 
   const [orderedCards, setOrderedCards] =
     useState<NfcCard[]>(cards);
@@ -8416,18 +8486,6 @@ function NfcCardsTab({
   const [copiedCardId, setCopiedCardId] =
     useState<string | null>(null);
   
-  const [showAddTable, setShowAddTable] =
-    useState(false);
-
-  const [tableName, setTableName] =
-    useState("");
-
-  const [creatingTable, setCreatingTable] =
-    useState(false);
-
-  const [createError, setCreateError] =
-    useState<string | null>(null);
-
   const [deletingCardId, setDeletingCardId] = useState<string | null>(null);
   const deletingCardRef = useRef(false);
 
@@ -8563,92 +8621,6 @@ function NfcCardsTab({
     }
   }
 
-  async function createTable(
-    event: FormEvent<HTMLFormElement>,
-  ) {
-    event.preventDefault();
-  
-    const cleanName = tableName.trim();
-  
-    if (!cleanName) {
-      setCreateError(
-        "Γράψε ένα όνομα για το τραπέζι.",
-      );
-      return;
-    }
-  
-    try {
-      setCreatingTable(true);
-      setCreateError(null);
-  
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-  
-      if (!session) {
-        window.location.hash = "/login";
-        return;
-      }
-  
-      const query = businessId
-        ? `?business_id=${encodeURIComponent(
-            businessId,
-          )}`
-        : "";
-  
-      const response = await fetch(
-        `/api/cards${query}`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization:
-              `Bearer ${session.access_token}`,
-          },
-          body: JSON.stringify({
-            name: cleanName,
-          }),
-        },
-      );
-  
-      const result = await response.json();
-  
-      if (!response.ok || !result?.card?.id || !result.card.tracking_url) {
-        throw new Error(
-          result?.error ||
-            "Απέτυχε η δημιουργία του τραπεζιού.",
-        );
-      }
-  
-      const createdCard: NfcCard = {
-        ...result.card,
-        landing_page_name:
-          result.card.landing_page_name ??
-          cards[0]?.landing_page_name ??
-          null,
-        location_name:
-          result.card.location_name ??
-          cards[0]?.location_name ??
-          null,
-        tracking_url:
-          result.card.tracking_url,
-      };
-  
-      onCardCreated(createdCard);
-  
-      setTableName("");
-      setShowAddTable(false);
-    } catch (error) {
-      setCreateError(
-        error instanceof Error
-          ? error.message
-          : "Παρουσιάστηκε κάποιο σφάλμα.",
-      );
-    } finally {
-      setCreatingTable(false);
-    }
-  }
-
   async function toggleCard(card: NfcCard) {
     try {
       const {
@@ -8741,7 +8713,7 @@ if (loading) {
     if (analyticsCard) {
       return (
         <div className="space-y-6">
-          <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="w-full space-y-6">
             <div>
               <button
                 type="button"
@@ -8769,120 +8741,139 @@ if (loading) {
                 </h1>
               </div>
 
-       <div className="mt-6 rounded-[20px] border border-black/10 bg-white p-4">
-        <DayPicker
-          mode="single"
-          month={analyticsCalendarMonth}
-          onMonthChange={
-            setAnalyticsCalendarMonth
-          }
-          selected={
-            selectedAnalyticsDate
-              ? new Date(
-                  `${selectedAnalyticsDate}T12:00:00`,
-                )
-              : undefined
-          }
-          onSelect={(date) => {
-            if (!date) {
-              setSelectedAnalyticsDate("");
-              return;
-            }
-      
-            const dateKey = [
-              date.getFullYear(),
-              String(
-                date.getMonth() + 1,
-              ).padStart(2, "0"),
-              String(
-                date.getDate(),
-              ).padStart(2, "0"),
-            ].join("-");
-      
-            setSelectedAnalyticsDate(
-              dateKey,
-            );
-          }}
-          modifiers={{
-            hasData: (
-              cardAnalytics?.activity_dates ??
-              []
-            ).map(
-              (date: string) =>
-                new Date(
-                  `${date}T12:00:00`,
-                ),
-            ),
-          }}
-          modifiersStyles={{
-            hasData: {
-              backgroundColor: "#DC2727",
-              color: "#FFFFFF",
-              borderRadius: "9999px",
-              fontWeight: 800,
-            },
-          }}
-        />
-      </div>
-              
+              <div className="mt-6 w-full rounded-[20px] border border-black/10 bg-white p-5 md:p-6">
+                <div className="mb-4 flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#222]/35">Ημερολόγιο δραστηριότητας</p>
+                    <p className="mt-1 text-[12px] text-[#222]/50">Οι κόκκινες ημερομηνίες έχουν καταγεγραμμένη ενέργεια.</p>
+                  </div>
+                  {selectedAnalyticsDate && <button type="button" onClick={() => setSelectedAnalyticsDate("")} className="rounded-full bg-[#F3F3F1] px-3 py-2 text-[10px] font-bold text-[#222]/60 hover:text-[#222]">Καθαρισμός επιλογής</button>}
+                </div>
+                <DayPicker
+                  mode="single"
+                  month={analyticsCalendarMonth}
+                  onMonthChange={setAnalyticsCalendarMonth}
+                  selected={selectedAnalyticsDate ? new Date(`${selectedAnalyticsDate}T12:00:00`) : undefined}
+                  onSelect={(date) => {
+                    if (!date) { setSelectedAnalyticsDate(""); return; }
+                    const dateKey = [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+                    setSelectedAnalyticsDate(dateKey);
+                  }}
+                  modifiers={{ hasData: (cardAnalytics?.activity_dates ?? []).map((date: string) => new Date(`${date}T12:00:00`)) }}
+                  modifiersStyles={{ hasData: { backgroundColor: "#DC2727", color: "#FFFFFF", borderRadius: "9999px", fontWeight: 800 } }}
+                />
+              </div>
+
+              <div className="grid w-full grid-cols-3 gap-2 rounded-[18px] bg-[#EDEDEA] p-1.5" role="tablist" aria-label="Δραστηριότητα τραπεζιού">
+                {([
+                  { id: "menu", label: "Μενού" },
+                  { id: "review", label: "Review" },
+                  { id: "reservations", label: "Κρατήσεις" },
+                ] as const).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activityTab === item.id}
+                    onClick={() => setActivityTab(item.id)}
+                    className={`rounded-[13px] px-3 py-3 text-[11px] font-bold transition ${activityTab === item.id ? "bg-[#222] text-white shadow-sm" : "text-[#222]/55 hover:text-[#222]"}`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+
+              {activityTab === "menu" && (
+                <section className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+                  <article className="rounded-[20px] bg-[#222] p-6 text-white">
+                    <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-white/45">Ανοίγματα μενού</p>
+                    <p className="mt-6 text-[48px] font-black leading-none"><CountUp value={cardAnalytics?.totals?.menu_opens ?? 0} /></p>
+                    <p className="mt-3 text-[11px] text-white/55">Τελευταίες 7 ημέρες</p>
+                  </article>
+                  <article className="rounded-[20px] border border-black/10 bg-white p-6">
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#222]/35">Live feed μενού</p>
+                      <span className="rounded-full bg-green-50 px-3 py-1 text-[9px] font-bold uppercase tracking-wider text-green-700">Live</span>
+                    </div>
+                    <div className="mt-4 space-y-3">
+                      {cardAnalyticsLoading ? <p className="text-[12px] text-black/45">Φόρτωση δραστηριότητας…</p> : (cardAnalytics?.live_feed ?? []).filter((event: any) => ["menu_open", "menu_click"].includes(event.event_type)).slice(0, 8).map((event: any, index: number) => (
+                        <div key={event.created_at + event.event_type + index} className="flex items-center justify-between gap-4 border-b border-black/5 pb-3 last:border-0 last:pb-0">
+                          <span className="text-[12px] font-semibold">{event.event_type === "menu_click" ? "Κλικ στο μενού" : "Άνοιγμα μενού"}</span>
+                          <time className="shrink-0 text-[10px] text-black/40">{new Intl.DateTimeFormat("el-GR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Athens" }).format(new Date(event.created_at))}</time>
+                        </div>
+                      ))}
+                      {!cardAnalyticsLoading && !(cardAnalytics?.live_feed ?? []).some((event: any) => ["menu_open", "menu_click"].includes(event.event_type)) && <p className="text-[12px] text-black/40">Δεν υπάρχει ακόμη δραστηριότητα μενού για αυτό το τραπέζι.</p>}
+                    </div>
+                  </article>
+                </section>
+              )}
+
+              {activityTab === "review" && (
+                <section className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+                  <article className="rounded-[20px] bg-[#222] p-6 text-white">
+                    <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-white/45">Κλικ για κριτική</p>
+                    <p className="mt-6 text-[48px] font-black leading-none"><CountUp value={cardAnalytics?.totals?.review_clicks ?? 0} /></p>
+                    <p className="mt-3 text-[11px] text-white/55">Τελευταίες 7 ημέρες</p>
+                  </article>
+                  <article className="rounded-[20px] border border-black/10 bg-white p-6">
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#222]/35">Live feed αξιολογήσεων</p>
+                      <span className="rounded-full bg-green-50 px-3 py-1 text-[9px] font-bold uppercase tracking-wider text-green-700">Live</span>
+                    </div>
+                    <div className="mt-4 space-y-3">
+                      {cardAnalyticsLoading ? <p className="text-[12px] text-black/45">Φόρτωση δραστηριότητας…</p> : (cardAnalytics?.live_feed ?? []).filter((event: any) => ["review_open", "review_click"].includes(event.event_type)).slice(0, 8).map((event: any, index: number) => (
+                        <div key={event.created_at + event.event_type + index} className="flex items-center justify-between gap-4 border-b border-black/5 pb-3 last:border-0 last:pb-0">
+                          <span className="text-[12px] font-semibold">{event.event_type === "review_click" ? "Κλικ για κριτική" : "Άνοιγμα αξιολόγησης"}</span>
+                          <time className="shrink-0 text-[10px] text-black/40">{new Intl.DateTimeFormat("el-GR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Athens" }).format(new Date(event.created_at))}</time>
+                        </div>
+                      ))}
+                      {!cardAnalyticsLoading && !(cardAnalytics?.live_feed ?? []).some((event: any) => ["review_open", "review_click"].includes(event.event_type)) && <p className="text-[12px] text-black/40">Δεν υπάρχει ακόμη δραστηριότητα αξιολογήσεων για αυτό το τραπέζι.</p>}
+                    </div>
+                  </article>
+                </section>
+              )}
+
+              {activityTab === "reservations" && (
+                <section className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+                  <article className="rounded-[20px] bg-[#222] p-6 text-white">
+                    <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-white/45">Κρατήσεις τραπεζιού</p>
+                    <p className="mt-6 text-[48px] font-black leading-none"><CountUp value={reservationRows.length} /></p>
+                    <p className="mt-3 text-[11px] text-white/55">Καταχωρισμένες κρατήσεις</p>
+                  </article>
+                  <article className="rounded-[20px] border border-black/10 bg-white p-6">
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#222]/35">Live feed κρατήσεων</p>
+                      <span className="rounded-full bg-green-50 px-3 py-1 text-[9px] font-bold uppercase tracking-wider text-green-700">Live</span>
+                    </div>
+                    <div className="mt-4 space-y-3">
+                      {reservationLoading && <p className="text-[12px] text-black/45">Φόρτωση κρατήσεων…</p>}
+                      {reservationError && <p className="rounded-xl bg-red-50 px-3 py-2 text-[11px] font-semibold text-red-700">{reservationError}</p>}
+                      {!reservationLoading && !reservationError && reservationTableFound === false && <p className="text-[12px] text-black/40">Αυτό το τραπέζι δεν έχει συνδεθεί με την Κάτοψη.</p>}
+                      {!reservationLoading && !reservationError && reservationTableFound === true && reservationRows.length === 0 && <p className="text-[12px] text-black/40">Δεν υπάρχουν ακόμη κρατήσεις για αυτό το τραπέζι.</p>}
+                      {reservationRows.map((reservation) => (
+                        <div key={reservation.id} className="flex items-center justify-between gap-4 border-b border-black/5 pb-3 last:border-0 last:pb-0">
+                          <div className="min-w-0">
+                            <p className="truncate text-[12px] font-semibold">{reservation.customer_name} · {reservation.party_size} άτομα</p>
+                            <p className="mt-1 text-[10px] text-black/40">{({ pending: "Σε αναμονή", confirmed: "Επιβεβαιωμένη", seated: "Καθισμένοι", completed: "Ολοκληρώθηκε", cancelled: "Ακυρώθηκε", no_show: "Δεν εμφανίστηκαν", waitlist: "Αναμονή" } as Record<string, string>)[reservation.status] ?? reservation.status}</p>
+                          </div>
+                          <time className="shrink-0 text-[10px] text-black/40">{new Intl.DateTimeFormat("el-GR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Athens" }).format(new Date(reservation.starts_at))}</time>
+                        </div>
+                      ))}
+                    </div>
+                  </article>
+                </section>
+              )}
+
+              <section className="mt-4 rounded-[20px] border border-black/10 bg-white p-6 md:p-8">
+                <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#222]/35">Τελευταία χρήση NFC</p>
+                <p className="mt-4 text-[18px] font-black">
+                  {analyticsCard.analytics?.last_used_at
+                    ? new Intl.DateTimeFormat("el-GR", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Athens" }).format(new Date(analyticsCard.analytics.last_used_at))
+                    : "Δεν υπάρχει ακόμη δραστηριότητα"}
+                </p>
+              </section>
             </div>
           </div>
-                
-            <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            <article className="rounded-[20px] bg-[#222] p-6 text-white">
-              <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-white/40">
-                Taps
-              </p>
-    
-              <p className="mt-8 text-[48px] font-black leading-none">
-                <CountUp value={cardAnalytics?.totals?.taps ?? 0} />
-              </p>
-            </article>
-    
-            <article className="rounded-[20px] border border-black/10 bg-white p-6">
-              <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#222]/35">
-                Ανοίγματα μενού
-              </p>
-    
-              <p className="mt-8 text-[48px] font-black leading-none">
-                <CountUp value={cardAnalytics?.totals?.menu_opens ?? 0} />
-              </p>
-            </article>
-    
-            <article className="rounded-[20px] border border-black/10 bg-white p-6">
-              <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#222]/35">
-                Κλικ για κριτική
-              </p>
-    
-              <p className="mt-8 text-[48px] font-black leading-none">
-                <CountUp value={cardAnalytics?.totals?.review_clicks ?? 0} />
-              </p>
-            </article>
-            
-          </section>
-    
-          <section className="rounded-[20px] border border-black/10 bg-white p-6 md:p-8">
-            <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#222]/35">
-              Τελευταία χρήση
-            </p>
-    
-            <p className="mt-4 text-[18px] font-black">
-              {analyticsCard.analytics?.last_used_at
-                ? new Intl.DateTimeFormat("el-GR", {
-                    day: "numeric",
-                    month: "long",
-                    year: "numeric",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                    timeZone: "Europe/Athens",
-                  }).format(
-                    new Date(
-                      analyticsCard.analytics.last_used_at,
-                    ),
-                  )
-                : "Δεν υπάρχει ακόμη δραστηριότητα"}
-            </p>
-          </section>
         </div>
       );
     }
@@ -8892,105 +8883,11 @@ if (loading) {
       <div className="space-y-6">
         <section className="rounded-[22px] border border-black/10 bg-white px-6 py-16 text-center">
           <p className="text-[42px]">⌁</p>
-
-          <h2 className="mt-5 text-[28px] font-black tracking-[-0.04em]">
-            Δεν υπάρχουν ακόμη τραπέζια
-          </h2>
-
+          <h2 className="mt-5 text-[28px] font-black tracking-[-0.04em]">Δεν υπάρχουν ακόμη τραπέζια</h2>
           <p className="mx-auto mt-4 max-w-lg text-[13px] leading-relaxed text-[#222]/45">
-            Πρόσθεσε το πρώτο τραπέζι. Το Zisto θα
-            δημιουργήσει αυτόματα το μοναδικό tracking URL
-            που θα γράψεις στην NFC ή QR κάρτα.
+            Η προσθήκη τραπεζιού γίνεται από την Κάτοψη. Όσα τραπέζια δημιουργούνται εκεί εμφανίζονται εδώ για διαχείριση NFC και QR.
           </p>
-
-          <button
-            type="button"
-            onClick={() => {
-              setShowAddTable(true);
-              setCreateError(null);
-            }}
-            className="mt-7 rounded-full bg-[#222] px-6 py-4 text-[10px] font-bold uppercase tracking-[0.15em] text-white transition hover:bg-[#DC2727]"
-          >
-            + Προσθήκη τραπεζιού
-          </button>
         </section>
-
-        {showAddTable &&
-          createPortal(
-            <div className="fixed inset-0 z-[300] grid place-items-center bg-black/55 p-5 backdrop-blur-sm">
-              <section className="w-full max-w-[460px] rounded-[24px] bg-white p-7 shadow-2xl md:p-9">
-                <div className="flex items-start justify-between gap-5">
-                  <div>
-                    <p className="text-[9px] font-bold uppercase tracking-[0.22em] text-[#DC2727]">
-                      Νέα NFC κάρτα
-                    </p>
-
-                    <h2 className="mt-3 text-[30px] font-black tracking-[-0.04em]">
-                      Προσθήκη τραπεζιού
-                    </h2>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!creatingTable) {
-                        setShowAddTable(false);
-                        setTableName("");
-                        setCreateError(null);
-                      }
-                    }}
-                    className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-full bg-[#F4F4F2] text-lg font-bold"
-                    aria-label="Κλείσιμο"
-                  >
-                    ×
-                  </button>
-                </div>
-
-                <form
-                  onSubmit={createTable}
-                  className="mt-8"
-                >
-                  <label className="block">
-                    <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#222]/45">
-                      Όνομα τραπεζιού
-                    </span>
-
-                    <input
-                      type="text"
-                      value={tableName}
-                      onChange={(event) =>
-                        setTableName(event.target.value)
-                      }
-                      placeholder="π.χ. Τραπέζι 1"
-                      autoFocus
-                      disabled={creatingTable}
-                      className="mt-3 w-full rounded-[14px] border border-black/10 bg-[#F6F6F4] px-4 py-4 text-[14px] font-semibold outline-none transition focus:border-[#222]/35 disabled:opacity-60"
-                    />
-                  </label>
-
-                  {createError && (
-                    <p className="mt-4 rounded-[12px] bg-red-50 px-4 py-3 text-[12px] font-semibold text-red-700">
-                      {createError}
-                    </p>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={
-                      creatingTable ||
-                      !tableName.trim()
-                    }
-                    className="mt-7 w-full rounded-full bg-[#222] px-6 py-4 text-[10px] font-bold uppercase tracking-[0.16em] text-white transition hover:bg-[#DC2727] disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {creatingTable
-                      ? "Δημιουργία..."
-                      : "Δημιουργία τραπεζιού"}
-                  </button>
-                </form>
-              </section>
-            </div>,
-            document.body,
-          )}
       </div>
     );
   }
@@ -9117,16 +9014,7 @@ if (loading) {
               )}
         </div>
       
-        <button
-          type="button"
-          onClick={() => {
-            setShowAddTable(true);
-            setCreateError(null);
-          }}
-          className="rounded-full bg-[#222] px-6 py-4 text-[10px] font-bold uppercase tracking-[0.15em] text-white transition hover:bg-[#DC2727]"
-        >
-          + Προσθήκη τραπεζιού
-          </button>
+        
         </div>
       </Reveal>
 
@@ -9273,6 +9161,7 @@ if (loading) {
           >
         <article
           onClick={() => {
+            setActivityTab("menu");
             setAnalyticsCard(card);
           }}
             className="cursor-pointer rounded-[18px] border border-black/10 bg-white px-6 py-5 pr-32 transition hover:border-black/25 hover:shadow-sm"
@@ -9319,82 +9208,7 @@ if (loading) {
    </SortableContext>
   </DndContext>
 
-      {showAddTable &&
-        createPortal(
-          <div className="fixed inset-0 z-[300] grid place-items-center bg-black/55 p-5 backdrop-blur-sm">
-            <section className="w-full max-w-[460px] rounded-[24px] bg-white p-7 shadow-2xl md:p-9">
-              <div className="flex items-start justify-between gap-5">
-                <div>
-                  <p className="text-[9px] font-bold uppercase tracking-[0.22em] text-[#DC2727]">
-                    Νέα NFC κάρτα
-                  </p>
-      
-                  <h2 className="mt-3 text-[30px] font-black tracking-[-0.04em]">
-                    Προσθήκη τραπεζιού
-                  </h2>
-                </div>
-      
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!creatingTable) {
-                      setShowAddTable(false);
-                      setTableName("");
-                      setCreateError(null);
-                    }
-                  }}
-                  className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-full bg-[#F4F4F2] text-lg font-bold"
-                  aria-label="Κλείσιμο"
-                >
-                  ×
-                </button>
-              </div>
-      
-              <form
-                onSubmit={createTable}
-                className="mt-8"
-              >
-                <label className="block">
-                  <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#222]/45">
-                    Όνομα τραπεζιού
-                  </span>
-      
-                  <input
-                    type="text"
-                    value={tableName}
-                    onChange={(event) =>
-                      setTableName(event.target.value)
-                    }
-                    placeholder="π.χ. Τραπέζι 2"
-                    autoFocus
-                    disabled={creatingTable}
-                    className="mt-3 w-full rounded-[14px] border border-black/10 bg-[#F6F6F4] px-4 py-4 text-[14px] font-semibold outline-none transition focus:border-[#222]/35 disabled:opacity-60"
-                  />
-                </label>
-      
-                {createError && (
-                  <p className="mt-4 rounded-[12px] bg-red-50 px-4 py-3 text-[12px] font-semibold text-red-700">
-                    {createError}
-                  </p>
-                )}
-      
-                <button
-                  type="submit"
-                  disabled={
-                    creatingTable ||
-                    !tableName.trim()
-                  }
-                  className="mt-7 w-full rounded-full bg-[#222] px-6 py-4 text-[10px] font-bold uppercase tracking-[0.16em] text-white transition hover:bg-[#DC2727] disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {creatingTable
-                    ? "Δημιουργία..."
-                    : "Δημιουργία τραπεζιού"}
-                </button>
-              </form>
-            </section>
-          </div>,
-          document.body,
-        )}
+
       
     </div>
   );
@@ -9441,6 +9255,24 @@ function DashboardTabPlaceholder({
       title: "Ημερολόγιο ραντεβού",
       description:
         "Το booking module του Zisto θα συγκεντρώνει διαθεσιμότητα, ραντεβού, πελάτες και υπενθυμίσεις σε ένα live ημερολόγιο.",
+    },
+    table_map: {
+      eyebrow: "Τραπέζια",
+      title: "Κάτοψη τραπεζιών",
+      description:
+        "Η κάτοψη θα συνδεθεί με τα πραγματικά τραπέζια της επιχείρησης σε επόμενο βήμα.",
+    },
+    reservation_stats: {
+      eyebrow: "Κρατήσεις",
+      title: "Στατιστικά κρατήσεων",
+      description:
+        "Τα στατιστικά θα εμφανιστούν όταν συνδεθεί το ημερολόγιο με πραγματικά δεδομένα κρατήσεων.",
+    },
+    reservation_calendar: {
+      eyebrow: "Κρατήσεις",
+      title: "Ημερολόγιο",
+      description:
+        "Η εβδομαδιαία προβολή θα συνδεθεί με τις πραγματικές κρατήσεις πριν χρησιμοποιηθεί λειτουργικά.",
     },
     business_center: {
       eyebrow: "Business Center",
@@ -9674,7 +9506,10 @@ type DashboardTab =
   | "overview"
   | DashboardModule
   | "business_center"
-  | "menu_management";
+  | "menu_management"
+  | "table_map"
+  | "reservation_stats"
+  | "reservation_calendar";
 
 const DASHBOARD_NAV_ITEMS: {
   id: DashboardTab;
@@ -9701,6 +9536,8 @@ function DashboardPage({
   const [cardsError, setCardsError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [menuExpanded,setMenuExpanded] = useState(false);
+  const [tablesExpanded, setTablesExpanded] = useState(false);
+  const [reservationsExpanded, setReservationsExpanded] = useState(false);
   const [activeTab, setActiveTab] =
     useState<DashboardTab>(() => {
       if (typeof window === "undefined") {
@@ -10208,6 +10045,8 @@ function DashboardPage({
 
   const businessName =
     analytics?.business.name ?? "Η επιχείρησή σου";
+  const isFortyTalesFox =
+    businessName.trim().toLowerCase().includes("40 tales fox");
 
   const businessLocation =
     analytics?.business.location_name ?? "Zisto client";
@@ -10232,10 +10071,12 @@ function DashboardPage({
   const enabledModules: DashboardModule[]=isHotel?[...baseModules,"orders"]:baseModules.filter(m=>m!=="orders");
   const visibleNavItems = DASHBOARD_NAV_ITEMS.filter(
     (item) =>
-      item.system ||
-      enabledModules.includes(
-        item.id as DashboardModule,
-      ),
+      (!isFortyTalesFox ||
+        (item.id !== "nfc" && item.id !== "appointments")) &&
+      (item.system ||
+        enabledModules.includes(
+          item.id as DashboardModule,
+        )),
   );
 
   useEffect(() => {
@@ -10243,8 +10084,15 @@ function DashboardPage({
       return;
     }
 
+    const customFortyTalesTab =
+      isFortyTalesFox &&
+      (activeTab === "table_map" ||
+        activeTab === "reservation_stats" ||
+        activeTab === "reservation_calendar");
+
     if (
       activeTab !== "business_center" &&
+      !customFortyTalesTab &&
       !enabledModules.includes(
         (activeTab === "menu_management" ? "menu" : activeTab) as DashboardModule,
       )
@@ -10881,9 +10729,13 @@ function DashboardPage({
 
   return (
     <main className="min-h-screen bg-[#F6F6F4] font-sans text-[#222]">
-      {/* Sidebar */}
+      {/* Sidebar backdrop keeps the rail dark while its menu scrolls. */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none fixed inset-y-0 left-0 z-40 w-[280px] bg-[#222] ${orderView ? "hidden" : "hidden lg:block"}`}
+      />
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-[280px] flex-col bg-[#222] p-6 text-white transition-transform duration-500 ${orderView?"":"lg:translate-x-0"} ${
+        className={`fixed inset-y-0 left-0 z-50 flex h-[100dvh] max-h-[100dvh] w-[280px] flex-col overflow-y-auto overscroll-y-contain bg-[#222] p-6 text-white transition-transform duration-500 ${orderView?"":"lg:translate-x-0"} ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -10983,6 +10835,77 @@ function DashboardPage({
               </button>
             );
           })}
+          {isFortyTalesFox && (
+            <>
+              <div>
+                <button
+                  type="button"
+                  aria-expanded={tablesExpanded}
+                  aria-controls="dashboard-tables-subnav"
+                  onClick={() => setTablesExpanded((open) => !open)}
+                  className={`flex w-full items-center gap-4 rounded-[12px] px-4 py-3.5 text-left text-[12px] font-bold transition-colors ${activeTab === "table_map" || activeTab === "nfc" ? "bg-[#DC2727] text-white" : "text-white/50 hover:bg-white/[0.06] hover:text-white"}`}
+                >
+                  <span className="w-4 text-center">▦</span>
+                  <span className="flex-1">Τραπέζια</span>
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true" style={{transform:tablesExpanded?"rotate(180deg)":"none",transition:"transform .2s"}}><path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                </button>
+                {tablesExpanded && (
+                  <div id="dashboard-tables-subnav" className="dashboard-menu-subnav">
+                    {([
+                      { id: "table_map", label: "Κάτοψη" },
+                      { id: "nfc", label: "NFC κάρτες" },
+                    ] as const).map((sub) => (
+                      <button
+                        type="button"
+                        key={sub.id}
+                        aria-current={activeTab === sub.id ? "page" : undefined}
+                        onClick={() => {
+                          setActiveTab(sub.id);
+                          setSidebarOpen(false);
+                        }}
+                      >
+                        {sub.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <button
+                  type="button"
+                  aria-expanded={reservationsExpanded}
+                  aria-controls="dashboard-reservations-subnav"
+                  onClick={() => setReservationsExpanded((open) => !open)}
+                  className={`flex w-full items-center gap-4 rounded-[12px] px-4 py-3.5 text-left text-[12px] font-bold transition-colors ${activeTab === "reservation_stats" || activeTab === "reservation_calendar" ? "bg-[#DC2727] text-white" : "text-white/50 hover:bg-white/[0.06] hover:text-white"}`}
+                >
+                  <span className="w-4 text-center">◷</span>
+                  <span className="flex-1">Κρατήσεις</span>
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true" style={{transform:reservationsExpanded?"rotate(180deg)":"none",transition:"transform .2s"}}><path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                </button>
+                {reservationsExpanded && (
+                  <div id="dashboard-reservations-subnav" className="dashboard-menu-subnav">
+                    {([
+                      { id: "reservation_stats", label: "Στατιστικά" },
+                      { id: "reservation_calendar", label: "Ημερολόγιο" },
+                    ] as const).map((sub) => (
+                      <button
+                        type="button"
+                        key={sub.id}
+                        aria-current={activeTab === sub.id ? "page" : undefined}
+                        onClick={() => {
+                          setActiveTab(sub.id);
+                          setSidebarOpen(false);
+                        }}
+                      >
+                        {sub.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
         </nav>
 
         <div className="mt-auto space-y-4">
@@ -11095,12 +11018,6 @@ function DashboardPage({
                       deletedCardIds.current.add(cardId);
                       setCards(currentCards => currentCards.filter(card => card.id !== cardId));
                     }}
-                    onCardCreated={(createdCard) => {
-                      setCards((currentCards) => [
-                        createdCard,
-                        ...currentCards,
-                      ]);
-                    }}
                     onCardUpdated={(updatedCard) => {
                       setCards((currentCards) =>
                         currentCards.map((card) =>
@@ -11114,6 +11031,32 @@ function DashboardPage({
                 ) : activeTab === "appointments" ? (
                   <AppointmentsTab
                     businessId={businessId}
+                  />
+                ) : isFortyTalesFox &&
+                  (activeTab === "table_map" ||
+                    activeTab === "reservation_stats" ||
+                    activeTab === "reservation_calendar") ? (
+                  <RestaurantReservationsTab
+                    businessId={analytics?.business_id ?? businessId ?? ""}
+                    view={activeTab}
+                    onNfcCardCreated={(createdCard) => {
+                      setCards((currentCards) => [
+                        createdCard as NfcCard,
+                        ...currentCards,
+                      ]);
+                    }}
+                    onNfcCardUpdated={(updatedCard) => {
+                      const card = updatedCard as NfcCard;
+                      setCards((currentCards) =>
+                        currentCards.map((currentCard) =>
+                          currentCard.id === card.id ? { ...currentCard, ...card } : currentCard,
+                        ),
+                      );
+                    }}
+                    onNfcCardDeleted={(cardId) => {
+                      deletedCardIds.current.add(cardId);
+                      setCards((currentCards) => currentCards.filter((card) => card.id !== cardId));
+                    }}
                   />
                 ) : activeTab === "business_center" &&
                   analytics ? (
