@@ -893,6 +893,13 @@ const calendarEndKey = [
       unique_visitors:
         uniqueVisitors,
     },
+    live_feed: events
+      .slice(-30)
+      .reverse()
+      .map((event: any) => ({
+        event_type: event.event_type,
+        created_at: event.created_at,
+      })),
   });
 }
 
