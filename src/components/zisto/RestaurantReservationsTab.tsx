@@ -12,7 +12,11 @@ type ReservationRow = {
   party_size: number; starts_at: string; ends_at: string; status: string; notes: string | null;
 };
 type AssignmentRow = { reservation_id: string; table_id: string; starts_at: string; ends_at: string; released_at: string | null };
-type Props = { businessId: string; view: "table_map" | "reservation_stats" | "reservation_calendar" };
+type Props = {
+  businessId: string;
+  view: "table_map" | "reservation_stats" | "reservation_calendar";
+  onNfcCardCreated?: (card: unknown) => void;
+};
 
 const statusLabel: Record<string, string> = {
   pending: "Σε αναμονή", confirmed: "Επιβεβαιωμένη", seated: "Καθισμένοι",
@@ -22,7 +26,7 @@ const activeStatuses = ["pending", "confirmed", "seated"];
 const weekStart = (d: Date) => { const x = new Date(d); x.setHours(0,0,0,0); x.setDate(x.getDate() - ((x.getDay()+6)%7)); return x; };
 const iso = (d: Date) => d.toISOString();
 
-export function RestaurantReservationsTab({ businessId, view }: Props) {
+export function RestaurantReservationsTab({ businessId, view, onNfcCardCreated }: Props) {
   const [tables, setTables] = useState<TableRow[]>([]);
   const [reservations, setReservations] = useState<ReservationRow[]>([]);
   const [assignments, setAssignments] = useState<AssignmentRow[]>([]);
@@ -75,15 +79,74 @@ export function RestaurantReservationsTab({ businessId, view }: Props) {
     if (e) setError(e.message); else { setSelected(current => current?.id === id ? { ...current, ...patch } : current); await load(); }
   };
   const createTable = async () => {
-    if (!draft.name.trim()) { setNameMissing(true); setShakeTick(value => value + 1); return; }
+    const cleanName = draft.name.trim();
+    if (!cleanName) { setNameMissing(true); setShakeTick(value => value + 1); return; }
     setNameMissing(false);
-    const areaTables = tables.filter(x => x.area === draft.area);
-    const { error: e } = await supabase.from("restaurant_tables").insert({
-      business_id: businessId, name: draft.name.trim(), area: draft.area, shape: draft.shape,
-      capacity: draft.capacity, position_x: 36 + (areaTables.length % 4) * 112,
-      position_y: 36 + Math.floor(areaTables.length / 4) * 112, sort_order: tables.length,
-    });
-    if (e) setError(e.message); else { setAdding(false); setDraft({ name: "", area: draft.area, shape: "circle", capacity: 2 }); await load(); }
+    setError("");
+
+    let createdCardId: string | null = null;
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) throw new Error("Η σύνδεσή σου έληξε. Συνδέσου ξανά.");
+
+      const cardResponse = await fetch(
+        `/api/cards?business_id=${encodeURIComponent(businessId)}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify({ name: cleanName }),
+        },
+      );
+      const cardResult = await cardResponse.json().catch(() => null);
+      if (!cardResponse.ok || !cardResult?.card?.id || !cardResult.card.tracking_url) {
+        throw new Error(cardResult?.error || "Δεν δημιουργήθηκε η NFC κάρτα.");
+      }
+
+      createdCardId = cardResult.card.id;
+      const areaTables = tables.filter(x => x.area === draft.area);
+      const { error: tableError } = await supabase.from("restaurant_tables").insert({
+        business_id: businessId,
+        name: cleanName,
+        area: draft.area,
+        shape: draft.shape,
+        capacity: draft.capacity,
+        position_x: 36 + (areaTables.length % 4) * 112,
+        position_y: 36 + Math.floor(areaTables.length / 4) * 112,
+        sort_order: tables.length,
+      });
+      if (tableError) {
+        await fetch(
+          `/api/cards?card_id=${encodeURIComponent(createdCardId)}&business_id=${encodeURIComponent(businessId)}`,
+          {
+            method: "DELETE",
+            headers: { Authorization: `Bearer ${session.access_token}` },
+          },
+        ).catch(() => undefined);
+        createdCardId = null;
+        throw tableError;
+      }
+
+      onNfcCardCreated?.({
+        ...cardResult.card,
+        landing_page_name: cardResult.card.landing_page_name ?? null,
+        location_name: cardResult.card.location_name ?? null,
+        analytics: cardResult.card.analytics ?? {
+          total_taps: 0,
+          menu_opens: 0,
+          review_clicks: 0,
+          unique_visitors: 0,
+          last_used_at: null,
+        },
+      });
+      setAdding(false);
+      setDraft({ name: "", area: draft.area, shape: "circle", capacity: 2 });
+      await load();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Δεν δημιουργήθηκε το τραπέζι.");
+    }
   };
   const removeTable = async (table: TableRow) => {
     const { error: e } = await supabase.from("restaurant_tables").update({ is_active: false }).eq("id", table.id).eq("business_id", businessId);
