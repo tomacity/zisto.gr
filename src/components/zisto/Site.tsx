@@ -4,6 +4,8 @@ import { Pencil as TablePencil, Copy as TableCopy, Check as TableCheck, Eye as T
 import { GlobalLoader } from "../ui/GlobalLoader";
 import { CountUp, MetricValue } from "../ui/CountUp";
 import { startLiveRefresh } from "../../lib/live-refresh.js";
+import { DayPicker } from "react-day-picker";
+import "react-day-picker/style.css";
 
 import {
   useEffect,
@@ -8179,6 +8181,8 @@ function NfcCardsTab({
     useState(false);
   const [activityTab, setActivityTab] =
     useState<"menu" | "review" | "reservations">("menu");
+  const [selectedAnalyticsDate, setSelectedAnalyticsDate] = useState("");
+  const [analyticsCalendarMonth, setAnalyticsCalendarMonth] = useState(new Date());
   const [reservationRows, setReservationRows] =
     useState<Array<{ id: string; customer_name: string; party_size: number; starts_at: string; status: string }>>([]);
   const [reservationLoading, setReservationLoading] =
@@ -8224,7 +8228,16 @@ function NfcCardsTab({
         );
       }
 
-      params.set("period", "7d");
+      const calendarMonthKey = [
+        analyticsCalendarMonth.getFullYear(),
+        String(analyticsCalendarMonth.getMonth() + 1).padStart(2, "0"),
+      ].join("-");
+      params.set("month", calendarMonthKey);
+      if (selectedAnalyticsDate) {
+        params.set("date", selectedAnalyticsDate);
+      } else {
+        params.set("period", "7d");
+      }
 
       const response = await fetch(
   `/api/cards?analytics=card&${params.toString()}`,
@@ -8277,6 +8290,8 @@ function NfcCardsTab({
   };
 }, [
   analyticsCard?.id,
+  selectedAnalyticsDate,
+  analyticsCalendarMonth,
   businessId,
 ]);
 
@@ -8698,7 +8713,7 @@ if (loading) {
     if (analyticsCard) {
       return (
         <div className="space-y-6">
-          <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="w-full space-y-6">
             <div>
               <button
                 type="button"
@@ -8726,7 +8741,30 @@ if (loading) {
                 </h1>
               </div>
 
-              <div className="mt-6 grid grid-cols-3 gap-2 rounded-[18px] bg-[#EDEDEA] p-1.5" role="tablist" aria-label="Δραστηριότητα τραπεζιού">
+              <div className="mt-6 w-full rounded-[20px] border border-black/10 bg-white p-5 md:p-6">
+                <div className="mb-4 flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#222]/35">Ημερολόγιο δραστηριότητας</p>
+                    <p className="mt-1 text-[12px] text-[#222]/50">Οι κόκκινες ημερομηνίες έχουν καταγεγραμμένη ενέργεια.</p>
+                  </div>
+                  {selectedAnalyticsDate && <button type="button" onClick={() => setSelectedAnalyticsDate("")} className="rounded-full bg-[#F3F3F1] px-3 py-2 text-[10px] font-bold text-[#222]/60 hover:text-[#222]">Καθαρισμός επιλογής</button>}
+                </div>
+                <DayPicker
+                  mode="single"
+                  month={analyticsCalendarMonth}
+                  onMonthChange={setAnalyticsCalendarMonth}
+                  selected={selectedAnalyticsDate ? new Date(`${selectedAnalyticsDate}T12:00:00`) : undefined}
+                  onSelect={(date) => {
+                    if (!date) { setSelectedAnalyticsDate(""); return; }
+                    const dateKey = [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+                    setSelectedAnalyticsDate(dateKey);
+                  }}
+                  modifiers={{ hasData: (cardAnalytics?.activity_dates ?? []).map((date: string) => new Date(`${date}T12:00:00`)) }}
+                  modifiersStyles={{ hasData: { backgroundColor: "#DC2727", color: "#FFFFFF", borderRadius: "9999px", fontWeight: 800 } }}
+                />
+              </div>
+
+              <div className="grid w-full grid-cols-3 gap-2 rounded-[18px] bg-[#EDEDEA] p-1.5" role="tablist" aria-label="Δραστηριότητα τραπεζιού">
                 {([
                   { id: "menu", label: "Μενού" },
                   { id: "review", label: "Review" },
