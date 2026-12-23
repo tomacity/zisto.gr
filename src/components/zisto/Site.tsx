@@ -8728,120 +8728,114 @@ if (loading) {
                 </h1>
               </div>
 
-       <div className="mt-6 rounded-[20px] border border-black/10 bg-white p-4">
-        <DayPicker
-          mode="single"
-          month={analyticsCalendarMonth}
-          onMonthChange={
-            setAnalyticsCalendarMonth
-          }
-          selected={
-            selectedAnalyticsDate
-              ? new Date(
-                  `${selectedAnalyticsDate}T12:00:00`,
-                )
-              : undefined
-          }
-          onSelect={(date) => {
-            if (!date) {
-              setSelectedAnalyticsDate("");
-              return;
-            }
-      
-            const dateKey = [
-              date.getFullYear(),
-              String(
-                date.getMonth() + 1,
-              ).padStart(2, "0"),
-              String(
-                date.getDate(),
-              ).padStart(2, "0"),
-            ].join("-");
-      
-            setSelectedAnalyticsDate(
-              dateKey,
-            );
-          }}
-          modifiers={{
-            hasData: (
-              cardAnalytics?.activity_dates ??
-              []
-            ).map(
-              (date: string) =>
-                new Date(
-                  `${date}T12:00:00`,
-                ),
-            ),
-          }}
-          modifiersStyles={{
-            hasData: {
-              backgroundColor: "#DC2727",
-              color: "#FFFFFF",
-              borderRadius: "9999px",
-              fontWeight: 800,
-            },
-          }}
-        />
-      </div>
-              
-            </div>
-          </div>
-                
-            <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            <article className="rounded-[20px] bg-[#222] p-6 text-white">
-              <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-white/40">
-                Taps
-              </p>
-    
-              <p className="mt-8 text-[48px] font-black leading-none">
-                <CountUp value={cardAnalytics?.totals?.taps ?? 0} />
-              </p>
-            </article>
-    
-            <article className="rounded-[20px] border border-black/10 bg-white p-6">
-              <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#222]/35">
-                Ανοίγματα μενού
-              </p>
-    
-              <p className="mt-8 text-[48px] font-black leading-none">
-                <CountUp value={cardAnalytics?.totals?.menu_opens ?? 0} />
-              </p>
-            </article>
-    
-            <article className="rounded-[20px] border border-black/10 bg-white p-6">
-              <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#222]/35">
-                Κλικ για κριτική
-              </p>
-    
-              <p className="mt-8 text-[48px] font-black leading-none">
-                <CountUp value={cardAnalytics?.totals?.review_clicks ?? 0} />
-              </p>
-            </article>
-            
-          </section>
-    
-          <section className="rounded-[20px] border border-black/10 bg-white p-6 md:p-8">
-            <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#222]/35">
-              Τελευταία χρήση
-            </p>
-    
-            <p className="mt-4 text-[18px] font-black">
-              {analyticsCard.analytics?.last_used_at
-                ? new Intl.DateTimeFormat("el-GR", {
-                    day: "numeric",
-                    month: "long",
-                    year: "numeric",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                    timeZone: "Europe/Athens",
-                  }).format(
-                    new Date(
-                      analyticsCard.analytics.last_used_at,
-                    ),
-                  )
-                : "Δεν υπάρχει ακόμη δραστηριότητα"}
-            </p>
-          </section>
+              <div className="mt-6 grid grid-cols-3 gap-2 rounded-[18px] bg-[#EDEDEA] p-1.5" role="tablist" aria-label="Δραστηριότητα τραπεζιού">
+                {([
+                  { id: "menu", label: "Μενού" },
+                  { id: "review", label: "Review" },
+                  { id: "reservations", label: "Κρατήσεις" },
+                ] as const).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activityTab === item.id}
+                    onClick={() => setActivityTab(item.id)}
+                    className={`rounded-[13px] px-3 py-3 text-[11px] font-bold transition ${activityTab === item.id ? "bg-[#222] text-white shadow-sm" : "text-[#222]/55 hover:text-[#222]"}`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+
+              {activityTab === "menu" && (
+                <section className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+                  <article className="rounded-[20px] bg-[#222] p-6 text-white">
+                    <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-white/45">Ανοίγματα μενού</p>
+                    <p className="mt-6 text-[48px] font-black leading-none"><CountUp value={cardAnalytics?.totals?.menu_opens ?? 0} /></p>
+                    <p className="mt-3 text-[11px] text-white/55">Τελευταίες 7 ημέρες</p>
+                  </article>
+                  <article className="rounded-[20px] border border-black/10 bg-white p-6">
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#222]/35">Live feed μενού</p>
+                      <span className="rounded-full bg-green-50 px-3 py-1 text-[9px] font-bold uppercase tracking-wider text-green-700">Live</span>
+                    </div>
+                    <div className="mt-4 space-y-3">
+                      {cardAnalyticsLoading ? <p className="text-[12px] text-black/45">Φόρτωση δραστηριότητας…</p> : (cardAnalytics?.live_feed ?? []).filter((event: any) => ["menu_open", "menu_click"].includes(event.event_type)).slice(0, 8).map((event: any, index: number) => (
+                        <div key={event.created_at + event.event_type + index} className="flex items-center justify-between gap-4 border-b border-black/5 pb-3 last:border-0 last:pb-0">
+                          <span className="text-[12px] font-semibold">{event.event_type === "menu_click" ? "Κλικ στο μενού" : "Άνοιγμα μενού"}</span>
+                          <time className="shrink-0 text-[10px] text-black/40">{new Intl.DateTimeFormat("el-GR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Athens" }).format(new Date(event.created_at))}</time>
+                        </div>
+                      ))}
+                      {!cardAnalyticsLoading && !(cardAnalytics?.live_feed ?? []).some((event: any) => ["menu_open", "menu_click"].includes(event.event_type)) && <p className="text-[12px] text-black/40">Δεν υπάρχει ακόμη δραστηριότητα μενού για αυτό το τραπέζι.</p>}
+                    </div>
+                  </article>
+                </section>
+              )}
+
+              {activityTab === "review" && (
+                <section className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+                  <article className="rounded-[20px] bg-[#222] p-6 text-white">
+                    <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-white/45">Κλικ για κριτική</p>
+                    <p className="mt-6 text-[48px] font-black leading-none"><CountUp value={cardAnalytics?.totals?.review_clicks ?? 0} /></p>
+                    <p className="mt-3 text-[11px] text-white/55">Τελευταίες 7 ημέρες</p>
+                  </article>
+                  <article className="rounded-[20px] border border-black/10 bg-white p-6">
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#222]/35">Live feed αξιολογήσεων</p>
+                      <span className="rounded-full bg-green-50 px-3 py-1 text-[9px] font-bold uppercase tracking-wider text-green-700">Live</span>
+                    </div>
+                    <div className="mt-4 space-y-3">
+                      {cardAnalyticsLoading ? <p className="text-[12px] text-black/45">Φόρτωση δραστηριότητας…</p> : (cardAnalytics?.live_feed ?? []).filter((event: any) => ["review_open", "review_click"].includes(event.event_type)).slice(0, 8).map((event: any, index: number) => (
+                        <div key={event.created_at + event.event_type + index} className="flex items-center justify-between gap-4 border-b border-black/5 pb-3 last:border-0 last:pb-0">
+                          <span className="text-[12px] font-semibold">{event.event_type === "review_click" ? "Κλικ για κριτική" : "Άνοιγμα αξιολόγησης"}</span>
+                          <time className="shrink-0 text-[10px] text-black/40">{new Intl.DateTimeFormat("el-GR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Athens" }).format(new Date(event.created_at))}</time>
+                        </div>
+                      ))}
+                      {!cardAnalyticsLoading && !(cardAnalytics?.live_feed ?? []).some((event: any) => ["review_open", "review_click"].includes(event.event_type)) && <p className="text-[12px] text-black/40">Δεν υπάρχει ακόμη δραστηριότητα αξιολογήσεων για αυτό το τραπέζι.</p>}
+                    </div>
+                  </article>
+                </section>
+              )}
+
+              {activityTab === "reservations" && (
+                <section className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+                  <article className="rounded-[20px] bg-[#222] p-6 text-white">
+                    <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-white/45">Κρατήσεις τραπεζιού</p>
+                    <p className="mt-6 text-[48px] font-black leading-none"><CountUp value={reservationRows.length} /></p>
+                    <p className="mt-3 text-[11px] text-white/55">Καταχωρισμένες κρατήσεις</p>
+                  </article>
+                  <article className="rounded-[20px] border border-black/10 bg-white p-6">
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#222]/35">Live feed κρατήσεων</p>
+                      <span className="rounded-full bg-green-50 px-3 py-1 text-[9px] font-bold uppercase tracking-wider text-green-700">Live</span>
+                    </div>
+                    <div className="mt-4 space-y-3">
+                      {reservationLoading && <p className="text-[12px] text-black/45">Φόρτωση κρατήσεων…</p>}
+                      {reservationError && <p className="rounded-xl bg-red-50 px-3 py-2 text-[11px] font-semibold text-red-700">{reservationError}</p>}
+                      {!reservationLoading && !reservationError && reservationTableFound === false && <p className="text-[12px] text-black/40">Αυτό το τραπέζι δεν έχει συνδεθεί με την Κάτοψη.</p>}
+                      {!reservationLoading && !reservationError && reservationTableFound === true && reservationRows.length === 0 && <p className="text-[12px] text-black/40">Δεν υπάρχουν ακόμη κρατήσεις για αυτό το τραπέζι.</p>}
+                      {reservationRows.map((reservation) => (
+                        <div key={reservation.id} className="flex items-center justify-between gap-4 border-b border-black/5 pb-3 last:border-0 last:pb-0">
+                          <div className="min-w-0">
+                            <p className="truncate text-[12px] font-semibold">{reservation.customer_name} · {reservation.party_size} άτομα</p>
+                            <p className="mt-1 text-[10px] text-black/40">{({ pending: "Σε αναμονή", confirmed: "Επιβεβαιωμένη", seated: "Καθισμένοι", completed: "Ολοκληρώθηκε", cancelled: "Ακυρώθηκε", no_show: "Δεν εμφανίστηκαν", waitlist: "Αναμονή" } as Record<string, string>)[reservation.status] ?? reservation.status}</p>
+                          </div>
+                          <time className="shrink-0 text-[10px] text-black/40">{new Intl.DateTimeFormat("el-GR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Athens" }).format(new Date(reservation.starts_at))}</time>
+                        </div>
+                      ))}
+                    </div>
+                  </article>
+                </section>
+              )}
+
+              <section className="mt-4 rounded-[20px] border border-black/10 bg-white p-6 md:p-8">
+                <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#222]/35">Τελευταία χρήση NFC</p>
+                <p className="mt-4 text-[18px] font-black">
+                  {analyticsCard.analytics?.last_used_at
+                    ? new Intl.DateTimeFormat("el-GR", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Athens" }).format(new Date(analyticsCard.analytics.last_used_at))
+                    : "Δεν υπάρχει ακόμη δραστηριότητα"}
+                </p>
+              </section>
         </div>
       );
     }
@@ -9129,6 +9123,7 @@ if (loading) {
           >
         <article
           onClick={() => {
+            setActivityTab("menu");
             setAnalyticsCard(card);
           }}
             className="cursor-pointer rounded-[18px] border border-black/10 bg-white px-6 py-5 pr-32 transition hover:border-black/25 hover:shadow-sm"
