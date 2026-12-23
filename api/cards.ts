@@ -904,143 +904,213 @@ const calendarEndKey = [
 }
 
     if (req.method === "PATCH") {
-      const cardId =
-        requestUrl.searchParams.get("card_id");
-    
-        const name =
-          typeof req.body?.name === "string"
-            ? req.body.name.trim()
-            : null;
-        
-        const isActive =
-          typeof req.body?.is_active === "boolean"
-            ? req.body.is_active
-            : null;
-
+      const requestedCardId = requestUrl.searchParams.get("card_id");
+      const currentName = requestUrl.searchParams.get("current_name")?.trim() ?? "";
+      const name =
+        typeof req.body?.name === "string"
+          ? req.body.name.trim()
+          : null;
+      const isActive =
+        typeof req.body?.is_active === "boolean"
+          ? req.body.is_active
+          : null;
       const sortOrder =
         typeof req.body?.sort_order === "number"
           ? req.body.sort_order
           : null;
-        
-        if (!cardId) {
-          return res.status(400).json({
-            error: "Λείπει το card_id",
-          });
-        }
-        
-        if (
-          name === null &&
-          isActive === null &&
-          sortOrder === null
-        ) {
-          return res.status(400).json({
-            error: "Δεν δόθηκαν δεδομένα",
-          });
-        }
-    
-      const allowedLandingPageIds =
-        landingPages.map(
-          (page: { id: string }) => page.id,
-        );
-    
-      const cardCheckQuery =
-        new URLSearchParams({
-          id: `eq.${cardId}`,
-          landing_page_id:
-            `in.(${allowedLandingPageIds.join(",")})`,
-          select: "id",
-          limit: "1",
-        });
-    
-      const cardCheckResponse =
-        await supabaseRequest({
-          supabaseUrl,
-          supabaseSecretKey,
-          path:
-            `/rest/v1/cards?${cardCheckQuery.toString()}`,
-        });
-    
-      if (!cardCheckResponse.ok) {
-        return res.status(500).json({
-          error:
-            "Απέτυχε ο έλεγχος της κάρτας",
-        });
+
+      if (!requestedCardId && !currentName) {
+        return res.status(400).json({ error: "Λείπει το card_id ή το τρέχον όνομα τραπεζιού" });
       }
-    
-      const matchingCards =
-        await cardCheckResponse.json();
-    
-      if (matchingCards.length === 0) {
-        return res.status(404).json({
-          error:
-            "Η κάρτα δεν βρέθηκε ή δεν ανήκει σε αυτή την επιχείρηση",
-        });
+      if (name === null && isActive === null && sortOrder === null) {
+        return res.status(400).json({ error: "Δεν δόθηκαν δεδομένα" });
       }
-    
-      const updateResponse =
-        await supabaseRequest({
-          supabaseUrl,
-          supabaseSecretKey,
-          path: `/rest/v1/cards?id=eq.${encodeURIComponent(
-            cardId,
-          )}`,
-          method: "PATCH",
-          headers: {
-            Prefer: "return=representation",
-          },
-          body: {
-            ...(name !== null && { name }),
-          
-            ...(isActive !== null && {
-              is_active: isActive,
-            }),
-          
-            ...(sortOrder !== null && {
-              sort_order: sortOrder,
-            }),
-          
-            updated_at: new Date().toISOString(),
-          },
-        });
-    
-      if (!updateResponse.ok) {
-        const errorText =
-          await updateResponse.text();
-    
-        console.error(
-          "Card update failed:",
-          errorText,
-        );
-    
-        return res.status(500).json({
-          error:
-            "Απέτυχε η αλλαγή ονόματος",
-        });
-      }
-    
-      const updatedCards =
-        await updateResponse.json();
-    
-      return res.status(200).json({
-        card: updatedCards[0],
+
+      const allowedLandingPageIds = landingPages.map((page: { id: string }) => page.id);
+      const cardLookup = new URLSearchParams({
+        landing_page_id: `in.(${allowedLandingPageIds.join(",")})`,
+        select: "id,name,is_active",
+        limit: requestedCardId ? "1" : "2",
       });
+      if (requestedCardId) cardLookup.set("id", `eq.${requestedCardId}`);
+      else cardLookup.set("name", `eq.${currentName}`);
+
+      const cardCheckResponse = await supabaseRequest({
+        supabaseUrl,
+        supabaseSecretKey,
+        path: `/rest/v1/cards?${cardLookup.toString()}`,
+      });
+      if (!cardCheckResponse.ok) {
+        return res.status(500).json({ error: "Απέτυχε ο έλεγχος της κάρτας" });
+      }
+      const matchingCards = await cardCheckResponse.json();
+      if (matchingCards.length === 0) {
+        return res.status(404).json({ error: "Η κάρτα δεν βρέθηκε ή δεν ανήκει σε αυτή την επιχείρηση" });
+      }
+      if (matchingCards.length !== 1) {
+        return res.status(409).json({ error: "Υπάρχουν περισσότερες από μία κάρτες με αυτό το όνομα. Άνοιξε την κάρτα από το NFC και δοκίμασε ξανά." });
+      }
+      const existingCard = matchingCards[0];
+
+      const updateResponse = await supabaseRequest({
+        supabaseUrl,
+        supabaseSecretKey,
+        path: `/rest/v1/cards?id=eq.${encodeURIComponent(existingCard.id)}`,
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: {
+          ...(name !== null && { name }),
+          ...(isActive !== null && { is_active: isActive }),
+          ...(sortOrder !== null && { sort_order: sortOrder }),
+          updated_at: new Date().toISOString(),
+        },
+      });
+      if (!updateResponse.ok) {
+        console.error("Card update failed:", await updateResponse.text());
+        return res.status(500).json({ error: "Απέτυχε η αλλαγή της κάρτας" });
+      }
+      const updatedCards = await updateResponse.json();
+      const syncPatch: Record<string, unknown> = {};
+      if (name !== null) syncPatch.name = name;
+      if (isActive !== null) syncPatch.is_active = isActive;
+
+      if (Object.keys(syncPatch).length > 0) {
+        const tableQuery = new URLSearchParams({
+          business_id: `eq.${businessId}`,
+          name: `eq.${existingCard.name}`,
+          select: "id",
+        });
+        const tableLookup = await supabaseRequest({
+          supabaseUrl,
+          supabaseSecretKey,
+          path: `/rest/v1/restaurant_tables?${tableQuery.toString()}`,
+        });
+        if (!tableLookup.ok) {
+          await supabaseRequest({
+            supabaseUrl,
+            supabaseSecretKey,
+            path: `/rest/v1/cards?id=eq.${encodeURIComponent(existingCard.id)}`,
+            method: "PATCH",
+            body: { name: existingCard.name, is_active: existingCard.is_active },
+          });
+          return res.status(500).json({ error: "Δεν συγχρονίστηκε η Κάτοψη. Η αλλαγή NFC αναιρέθηκε." });
+        }
+        const linkedTables = await tableLookup.json();
+        if (linkedTables.length > 1) {
+          await supabaseRequest({
+            supabaseUrl,
+            supabaseSecretKey,
+            path: `/rest/v1/cards?id=eq.${encodeURIComponent(existingCard.id)}`,
+            method: "PATCH",
+            body: { name: existingCard.name, is_active: existingCard.is_active },
+          });
+          return res.status(409).json({ error: "Το όνομα αντιστοιχεί σε περισσότερα από ένα τραπέζια στην Κάτοψη." });
+        }
+        if (linkedTables.length === 1) {
+          const tableUpdate = await supabaseRequest({
+            supabaseUrl,
+            supabaseSecretKey,
+            path: `/rest/v1/restaurant_tables?${tableQuery.toString()}`,
+            method: "PATCH",
+            headers: { Prefer: "return=representation" },
+            body: syncPatch,
+          });
+          if (!tableUpdate.ok) {
+            await supabaseRequest({
+              supabaseUrl,
+              supabaseSecretKey,
+              path: `/rest/v1/cards?id=eq.${encodeURIComponent(existingCard.id)}`,
+              method: "PATCH",
+              body: { name: existingCard.name, is_active: existingCard.is_active },
+            });
+            return res.status(500).json({ error: "Δεν συγχρονίστηκε η Κάτοψη. Η αλλαγή NFC αναιρέθηκε." });
+          }
+        }
+      }
+
+      return res.status(200).json({ card: updatedCards[0] });
     }
 
     if (req.method === "DELETE") {
-      const cardId = requestUrl.searchParams.get("card_id");
-      if (!cardId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cardId)) {
+      const requestedCardId = requestUrl.searchParams.get("card_id");
+      const currentName = requestUrl.searchParams.get("current_name")?.trim() ?? "";
+      if (
+        requestedCardId &&
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedCardId)
+      ) {
         return res.status(400).json({ error: "Μη έγκυρο card_id" });
       }
+      if (!requestedCardId && !currentName) {
+        return res.status(400).json({ error: "Λείπει το card_id ή το όνομα τραπεζιού" });
+      }
 
-      const allowedLandingPageIds = landingPages.map(
-        (page: { id: string }) => page.id,
-      );
+      const allowedLandingPageIds = landingPages.map((page: { id: string }) => page.id);
       if (!allowedLandingPageIds.length) {
         return res.status(404).json({ error: "Το τραπέζι δεν βρέθηκε." });
       }
+      const cardLookup = new URLSearchParams({
+        landing_page_id: `in.(${allowedLandingPageIds.join(",")})`,
+        select: "id,name",
+        limit: requestedCardId ? "1" : "2",
+      });
+      if (requestedCardId) cardLookup.set("id", `eq.${requestedCardId}`);
+      else cardLookup.set("name", `eq.${currentName}`);
+
+      const cardLookupResponse = await supabaseRequest({
+        supabaseUrl,
+        supabaseSecretKey,
+        path: `/rest/v1/cards?${cardLookup.toString()}`,
+      });
+      if (!cardLookupResponse.ok) {
+        return res.status(500).json({ error: "Απέτυχε ο έλεγχος της κάρτας." });
+      }
+      const matchingCards = await cardLookupResponse.json();
+      if (matchingCards.length === 0) {
+        return res.status(404).json({ error: "Το τραπέζι δεν βρέθηκε ή δεν ανήκει σε αυτή την επιχείρηση." });
+      }
+      if (matchingCards.length !== 1) {
+        return res.status(409).json({ error: "Υπάρχουν περισσότερες από μία κάρτες με αυτό το όνομα. Διέγραψε την κάρτα από το NFC." });
+      }
+      const card = matchingCards[0];
+
+      const tableQuery = new URLSearchParams({
+        business_id: `eq.${businessId}`,
+        name: `eq.${card.name}`,
+        select: "id,is_active",
+      });
+      const tableLookup = await supabaseRequest({
+        supabaseUrl,
+        supabaseSecretKey,
+        path: `/rest/v1/restaurant_tables?${tableQuery.toString()}`,
+      });
+      if (!tableLookup.ok) {
+        return res.status(500).json({ error: "Δεν ήταν δυνατή η φόρτωση του τραπεζιού από την Κάτοψη." });
+      }
+      const linkedTables = await tableLookup.json();
+      if (linkedTables.length > 1) {
+        return res.status(409).json({ error: "Το όνομα αντιστοιχεί σε περισσότερα από ένα τραπέζια στην Κάτοψη." });
+      }
+
+      const activeTableIds = linkedTables.filter((table: { is_active: boolean }) => table.is_active).map((table: { id: string }) => table.id);
+      if (activeTableIds.length) {
+        const deactivateQuery = new URLSearchParams({
+          id: `in.(${activeTableIds.join(",")})`,
+          business_id: `eq.${businessId}`,
+        });
+        const deactivateResponse = await supabaseRequest({
+          supabaseUrl,
+          supabaseSecretKey,
+          path: `/rest/v1/restaurant_tables?${deactivateQuery.toString()}`,
+          method: "PATCH",
+          body: { is_active: false },
+        });
+        if (!deactivateResponse.ok) {
+          return res.status(500).json({ error: "Δεν διαγράφηκε το τραπέζι από την Κάτοψη." });
+        }
+      }
 
       const deleteQuery = new URLSearchParams({
-        id: `eq.${cardId}`,
+        id: `eq.${card.id}`,
         landing_page_id: `in.(${allowedLandingPageIds.join(",")})`,
         select: "id",
       });
@@ -1051,18 +1121,29 @@ const calendarEndKey = [
         method: "DELETE",
         headers: { Prefer: "return=representation" },
       });
-
       if (!deleteResponse.ok) {
+        if (activeTableIds.length) {
+          const restoreQuery = new URLSearchParams({
+            id: `in.(${activeTableIds.join(",")})`,
+            business_id: `eq.${businessId}`,
+          });
+          await supabaseRequest({
+            supabaseUrl,
+            supabaseSecretKey,
+            path: `/rest/v1/restaurant_tables?${restoreQuery.toString()}`,
+            method: "PATCH",
+            body: { is_active: true },
+          });
+        }
         console.error("Card deletion failed:", await deleteResponse.text());
         return res.status(500).json({ error: "Απέτυχε η διαγραφή του τραπεζιού." });
       }
 
       const deletedCards = await deleteResponse.json();
-      if (!Array.isArray(deletedCards) || deletedCards.length !== 1 || deletedCards[0].id !== cardId) {
+      if (!Array.isArray(deletedCards) || deletedCards.length !== 1 || deletedCards[0].id !== card.id) {
         return res.status(404).json({ error: "Το τραπέζι δεν βρέθηκε ή δεν ανήκει σε αυτή την επιχείρηση." });
       }
-
-      return res.status(200).json({ success: true, deleted_id: cardId });
+      return res.status(200).json({ success: true, deleted_id: card.id });
     }
 
     if (req.method === "POST") {
