@@ -16,6 +16,8 @@ type Props = {
   businessId: string;
   view: "table_map" | "reservation_stats" | "reservation_calendar";
   onNfcCardCreated?: (card: unknown) => void;
+  onNfcCardUpdated?: (card: unknown) => void;
+  onNfcCardDeleted?: (cardId: string) => void;
 };
 
 const statusLabel: Record<string, string> = {
@@ -26,7 +28,7 @@ const activeStatuses = ["pending", "confirmed", "seated"];
 const weekStart = (d: Date) => { const x = new Date(d); x.setHours(0,0,0,0); x.setDate(x.getDate() - ((x.getDay()+6)%7)); return x; };
 const iso = (d: Date) => d.toISOString();
 
-export function RestaurantReservationsTab({ businessId, view, onNfcCardCreated }: Props) {
+export function RestaurantReservationsTab({ businessId, view, onNfcCardCreated, onNfcCardUpdated, onNfcCardDeleted }: Props) {
   const [tables, setTables] = useState<TableRow[]>([]);
   const [reservations, setReservations] = useState<ReservationRow[]>([]);
   const [assignments, setAssignments] = useState<AssignmentRow[]>([]);
@@ -75,8 +77,59 @@ export function RestaurantReservationsTab({ businessId, view, onNfcCardCreated }
 
   const saveTable = async (id: string, patch: Partial<TableRow>) => {
     setError("");
-    const { error: e } = await supabase.from("restaurant_tables").update(patch).eq("id", id).eq("business_id", businessId);
-    if (e) setError(e.message); else { setSelected(current => current?.id === id ? { ...current, ...patch } : current); await load(); }
+    const currentTable = tables.find((table) => table.id === id);
+    if (!currentTable) {
+      setError("Το τραπέζι δεν βρέθηκε.");
+      return;
+    }
+
+    const syncPatch: { name?: string; is_active?: boolean } = {};
+    if (patch.name !== undefined && patch.name !== currentTable.name) syncPatch.name = patch.name;
+    if (patch.is_active !== undefined && patch.is_active !== currentTable.is_active) syncPatch.is_active = patch.is_active;
+
+    if (Object.keys(syncPatch).length) {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session) throw new Error("Η σύνδεσή σου έληξε. Συνδέσου ξανά.");
+        const params = new URLSearchParams({
+          business_id: businessId,
+          current_name: currentTable.name,
+        });
+        const response = await fetch(`/api/cards?${params.toString()}`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify(syncPatch),
+        });
+        const result = await response.json().catch(() => null);
+        if (!response.ok || !result?.card) {
+          throw new Error(result?.error || "Δεν συγχρονίστηκε η κάρτα NFC.");
+        }
+        onNfcCardUpdated?.(result.card);
+      } catch (error) {
+        setError(error instanceof Error ? error.message : "Δεν συγχρονίστηκε η κάρτα NFC.");
+        return;
+      }
+    }
+
+    const layoutPatch = { ...patch };
+    delete layoutPatch.name;
+    delete layoutPatch.is_active;
+    if (Object.keys(layoutPatch).length) {
+      const { error: updateError } = await supabase
+        .from("restaurant_tables")
+        .update(layoutPatch)
+        .eq("id", id)
+        .eq("business_id", businessId);
+      if (updateError) {
+        setError(updateError.message);
+        return;
+      }
+    }
+    setSelected((current) => current?.id === id ? { ...current, ...patch } : current);
+    await load();
   };
   const createTable = async () => {
     const cleanName = draft.name.trim();
@@ -149,8 +202,28 @@ export function RestaurantReservationsTab({ businessId, view, onNfcCardCreated }
     }
   };
   const removeTable = async (table: TableRow) => {
-    const { error: e } = await supabase.from("restaurant_tables").update({ is_active: false }).eq("id", table.id).eq("business_id", businessId);
-    if (e) setError(e.message); else { setSelected(null); await load(); }
+    setError("");
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) throw new Error("Η σύνδεσή σου έληξε. Συνδέσου ξανά.");
+      const params = new URLSearchParams({
+        business_id: businessId,
+        current_name: table.name,
+      });
+      const response = await fetch(`/api/cards?${params.toString()}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || result?.success !== true || !result?.deleted_id) {
+        throw new Error(result?.error || "Δεν διαγράφηκε το τραπέζι από το NFC.");
+      }
+      onNfcCardDeleted?.(result.deleted_id);
+      setSelected(null);
+      await load();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Δεν διαγράφηκε το τραπέζι.");
+    }
   };
   const moveTable = async (ev: ReactPointerEvent, table: TableRow) => {
     if (!editing || !boardRef.current || ev.button !== 0) return;
